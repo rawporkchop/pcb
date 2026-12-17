@@ -68,6 +68,8 @@ export const live = {
       }
     }
     ws.onclose = e => {
+      // A socket replaced by reconnect() has nothing left to clean up, and mustn't reconnect a second time.
+      if (socket !== ws) return
       socket = null
       set({ connected: false, leader: null, pointer: null })
       // A rejected passcode won't get better by retrying; anything else, try again with a growing pause.
@@ -77,8 +79,10 @@ export const live = {
 
   // Rejoin with a different role, after the leader passcode is entered or dropped.
   reconnect() {
-    socket?.close(1000)
+    const old = socket
     socket = null
+    old?.close(1000)
+    set({ connected: false, leader: null, pointer: null })
     live.connect()
   },
 
