@@ -497,28 +497,35 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
 
   return (
     <section className="board">
-      <p className="caption">{slides.board.caption}</p>
-      <div className="hints">
-        <button onClick={() => setPanel(p => (p === 'layers' ? null : 'layers'))}>
-          Layers <kbd>L</kbd>
-        </button>
-        <button onClick={toggleTraces}>
-          {traces ? 'Hide' : 'Show'} traces <kbd>T</kbd>
-        </button>
-        <button onClick={toggleSignal}>
-          Signal path <kbd>S</kbd>
-        </button>
-        <button disabled={!sel} onClick={() => setComposing(true)}>
-          Comment <kbd>M</kbd>
-        </button>
-        <button onClick={() => setListOpen(o => !o)}>
-          {listOpen ? 'Hide' : 'All'} comments <kbd>A</kbd>
-        </button>
+      {/* Caption and key buttons share a row that wraps; the panels sit below it, however tall it gets. */}
+      <div className="board-ui">
+        <header className="board-head">
+          <p className="caption">{slides.board.caption}</p>
+          <div className="hints">
+            <button onClick={() => setPanel(p => (p === 'layers' ? null : 'layers'))}>
+              Layers <kbd>L</kbd>
+            </button>
+            <button onClick={toggleTraces}>
+              {traces ? 'Hide' : 'Show'} traces <kbd>T</kbd>
+            </button>
+            <button onClick={toggleSignal}>
+              Signal path <kbd>S</kbd>
+            </button>
+            <button disabled={!sel} onClick={() => setComposing(true)}>
+              Comment <kbd>M</kbd>
+            </button>
+            <button onClick={() => setListOpen(o => !o)}>
+              {listOpen ? 'Hide' : 'All'} comments <kbd>A</kbd>
+            </button>
+          </div>
+        </header>
+        <div className="board-panels">
+          {panel === 'layers' && <LayersPanel visible={visible} onToggle={toggleLayer} />}
+          {panel === 'signal' && <SignalKey stages={stages} onToggle={toggleStage} />}
+          {listOpen && <CommentList comments={comments} error={loadError} onPick={pick} />}
+        </div>
       </div>
       {!ready && <p className="loading model-loading">Loading model</p>}
-      {panel === 'layers' && <LayersPanel visible={visible} onToggle={toggleLayer} />}
-      {panel === 'signal' && <SignalKey stages={stages} onToggle={toggleStage} />}
-      {listOpen && <CommentList comments={comments} error={loadError} onPick={pick} />}
       <Canvas
         frameloop="demand"
         camera={{ position: [0, 0.14, 0.1], fov: 35, near: 0.001, far: 10 }}
