@@ -1,6 +1,7 @@
 # LIMIT Audio PCB
 
-Slides for the LIMIT-1 Audio board: a title, a typical live rig, the idea behind LIMIT-1, then a clickable 3D model.
+Slides for the LIMIT-1 Audio board: a title, a typical live rig, the idea behind LIMIT-1, a clickable 3D model, and a
+markdown viewer for supporting documents.
 
 `npm run dev` to work on it. Pushing to `main` deploys to GitHub Pages. ← → / PageUp PageDown change slides. On the board
 slide: L opens the layer list, T shows traces, S colours the signal path, M comments on the selected part, A lists

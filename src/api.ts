@@ -38,6 +38,13 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return data
 }
 
+// Raw bytes behind the passcode: documents as text, images as object URLs.
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(`${api}${path}`, { headers: authHeaders() })
+  if (!res.ok) throw new ApiError('Request failed', res.status)
+  return res.blob()
+}
+
 export const fetchComments = () => apiFetch<Comment[]>('/comments')
 
 export const postComment = (input: { ref: string; body: string; author: string }) =>

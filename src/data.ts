@@ -1,4 +1,4 @@
-import { api, apiFetch, ApiError, authHeaders } from './api'
+import { apiBlob, apiFetch } from './api'
 
 export type Part = {
   value: string
@@ -36,20 +36,22 @@ export const signal: Stage[] = []
 export const slides = {} as Slides
 export const images: Record<string, string> = {} // asset path -> object URL
 
+export type Doc = { file: string; title: string }
+export const docs: Doc[] = [] // from docs/index.json, which the Worker's build writes
+
 // <img> can't send the passcode header, so photos are fetched like data and shown from object URLs.
 async function loadImage(path: string) {
-  const res = await fetch(`${api}/data/${path}`, { headers: authHeaders() })
-  if (!res.ok) throw new ApiError('Couldn’t load a photo', res.status)
-  images[path] = URL.createObjectURL(await res.blob())
+  images[path] = URL.createObjectURL(await apiBlob(`/data/${path}`))
 }
 
 export async function loadData() {
-  const [p, r, t, s, content] = await Promise.all([
+  const [p, r, t, s, content, d] = await Promise.all([
     apiFetch<Record<string, Part>>('/data/parts.json'),
     apiFetch<Record<string, string>>('/data/roles.json'),
     apiFetch<typeof traces>('/data/traces.json'),
     apiFetch<Stage[]>('/data/signal.json'),
     apiFetch<Slides>('/data/slides.json'),
+    apiFetch<Doc[]>('/data/docs/index.json'),
   ])
   await Promise.all(content.rig.nodes.map(n => loadImage(n.image)))
   Object.assign(parts, p)
@@ -57,4 +59,5 @@ export async function loadData() {
   Object.assign(traces, t)
   signal.splice(0, signal.length, ...s)
   Object.assign(slides, content)
+  docs.splice(0, docs.length, ...d)
 }

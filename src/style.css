@@ -377,6 +377,68 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
   flex: none;
 }
 
+.docs { padding: 24px max(16px, 3vw) 64px; }
+
+.md-viewer { display: flex; flex-direction: column; height: 100%; max-width: 50em; margin: 0 auto; }
+
+.md-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e2e2;
+}
+
+.md-picker button {
+  font: inherit;
+  font-size: 15px;
+  padding: 2px 0;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+}
+
+.md-picker button:hover { color: var(--fg); }
+.md-picker button[aria-current='true'] { color: var(--fg); border-bottom-color: var(--fg); }
+
+.md {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 2px 40px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.md h1, .md h2, .md h3, .md h4 { font-weight: normal; line-height: 1.2; margin: 1.6em 0 0.5em; }
+.md h1 { font-size: 32px; margin-top: 0.4em; }
+.md h2 { font-size: 24px; }
+.md h3 { font-size: 19px; }
+.md p, .md ul, .md ol, .md table, .md pre, .md blockquote { margin: 0 0 0.9em; }
+.md ul, .md ol { padding-left: 1.3em; }
+.md li > ul, .md li > ol { margin: 0.2em 0 0.3em; }
+.md strong { font-weight: 600; }
+.md a { color: inherit; }
+.md hr { border: 0; border-top: 1px solid #e2e2e2; margin: 1.6em 0; }
+.md img { max-width: 100%; height: auto; }
+
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.86em;
+  background: #f2f2f2;
+  padding: 0.08em 0.3em;
+}
+
+.md pre { overflow-x: auto; padding: 10px 12px; background: #f2f2f2; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { padding-left: 1em; border-left: 1px solid var(--fg); color: var(--muted); }
+
+.md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 15px; }
+.md th, .md td { padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e2e2; text-align: left; vertical-align: top; }
+.md th { font-weight: normal; color: var(--muted); border-bottom-color: var(--fg); }
+
 /* Touch screens have no keyboard shortcuts to show. */
 @media (hover: none) and (pointer: coarse) {
   kbd, .keys { display: none; }

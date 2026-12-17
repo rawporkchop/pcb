@@ -1,17 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { ApiError, remembered } from './api'
 import Chain from './Chain'
-import { loadData, slides as content } from './data'
+import { docs, loadData, slides as content } from './data'
 import Gate from './Gate'
 
 // three.js is most of the bundle; fetch it while the passcode is being checked.
 const loadBoard = () => import('./Board')
 const Board = lazy(loadBoard)
 loadBoard()
+// The markdown renderer is only needed on the documents slide.
+const MarkdownViewer = lazy(() => import('./MarkdownViewer'))
 
 type SlideProps = { onLocked: () => void }
 
-const slides: ((props: SlideProps) => React.ReactNode)[] = [Title, Chain, Overview, Board]
+const slides: ((props: SlideProps) => React.ReactNode)[] = [Title, Chain, Overview, Board, Docs]
 
 function Title() {
   return (
@@ -36,6 +38,15 @@ function Overview() {
           </div>
         ))}
       </div>
+    </section>
+  )
+}
+
+// Every .md in the Worker's assets/docs folder, with a picker.
+function Docs() {
+  return (
+    <section className="docs">
+      <MarkdownViewer docs={docs} base="/data/docs/" />
     </section>
   )
 }
