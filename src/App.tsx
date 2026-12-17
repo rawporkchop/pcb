@@ -1,48 +1,40 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { ApiError, remembered } from './api'
 import Chain from './Chain'
+import { loadData, slides as content } from './data'
+import Gate from './Gate'
 
-// three.js is most of the bundle; fetch it while the title slide is up.
+// three.js is most of the bundle; fetch it while the passcode is being checked.
 const loadBoard = () => import('./Board')
 const Board = lazy(loadBoard)
 loadBoard()
 
-const slides = [Title, Chain, Overview, Board]
+type SlideProps = { onLocked: () => void }
+
+const slides: ((props: SlideProps) => React.ReactNode)[] = [Title, Chain, Overview, Board]
 
 function Title() {
   return (
     <section className="title">
-      <h1>Audio Interface PCB</h1>
-      <p>for LIMIT mobile effects processor</p>
+      <h1>{content.title.heading}</h1>
+      <p>{content.title.sub}</p>
     </section>
   )
 }
 
-const phoneHas = ['Processor for amp and effects apps', 'Screen and controls', 'Storage for presets', 'Battery: it powers the board']
-const boardAdds = [
-  'Hi-Z instrument input',
-  '24-bit Cirrus Logic converters',
-  'Balanced outputs with ground lift',
-  'Four footswitches and an expression pedal',
-  'Charging while you play',
-]
-
 function Overview() {
+  const o = content.overview
   return (
     <section className="overview">
-      <h2>Don’t sell people hardware they already own.</h2>
-      <p>
-        A guitar rig needs a processor, a screen, storage and power. A phone has all of them. LIMIT-1 adds only what a
-        phone can’t do.
-      </p>
+      <h2>{o.heading}</h2>
+      <p>{o.body}</p>
       <div className="columns">
-        <div>
-          <h3>The phone already has</h3>
-          <ul>{phoneHas.map(t => <li key={t}>{t}</li>)}</ul>
-        </div>
-        <div>
-          <h3>LIMIT-1 adds</h3>
-          <ul>{boardAdds.map(t => <li key={t}>{t}</li>)}</ul>
-        </div>
+        {o.columns.map(c => (
+          <div key={c.heading}>
+            <h3>{c.heading}</h3>
+            <ul>{c.items.map(t => <li key={t}>{t}</li>)}</ul>
+          </div>
+        ))}
       </div>
     </section>
   )
@@ -53,7 +45,7 @@ function fromHash() {
   return n >= 0 && n < slides.length ? n : 0
 }
 
-export default function App() {
+function Deck({ onLocked }: SlideProps) {
   const [index, setIndex] = useState(fromHash)
 
   const go = useCallback((d: number) => {
@@ -76,15 +68,62 @@ export default function App() {
 
   const Slide = slides[index]
   return (
-    <main>
+    <>
       <Suspense>
-        <Slide />
+        <Slide onLocked={onLocked} />
       </Suspense>
       <nav>
         <button onClick={() => go(-1)} disabled={index === 0} aria-label="Previous">←</button>
         <span>{index + 1} / {slides.length}</span>
         <button onClick={() => go(1)} disabled={index === slides.length - 1} aria-label="Next">→</button>
       </nav>
+    </>
+  )
+}
+
+// Every slide's content comes from the Worker, so nothing renders until the passcode is accepted.
+export default function App() {
+  const [state, setState] = useState<'checking' | 'locked' | 'open'>(() => (remembered.get('passcode') ? 'checking' : 'locked'))
+  const [error, setError] = useState('')
+
+  const unlock = async () => {
+    setState('checking')
+    try {
+      await loadData()
+      setError('')
+      setState('open')
+    } catch (e) {
+      // Forget a passcode the Worker turned away, so it isn't retried on the next visit.
+      if (e instanceof ApiError && (e.status === 401 || e.status === 429)) remembered.set('passcode', '')
+      setError(e instanceof Error ? e.message : 'Couldn’t load the presentation')
+      setState('locked')
+    }
+  }
+
+  useEffect(() => {
+    if (state === 'checking') unlock()
+    // Only the remembered-passcode check on first render.
+  }, [])
+
+  const relock = () => {
+    remembered.set('passcode', '')
+    setError('Passcode changed. Enter the new one.')
+    setState('locked')
+  }
+
+  return (
+    <main>
+      {state === 'open' && <Deck onLocked={relock} />}
+      {state === 'checking' && <p className="loading gate">Loading</p>}
+      {state === 'locked' && (
+        <Gate
+          error={error}
+          onUnlock={passcode => {
+            remembered.set('passcode', passcode)
+            unlock()
+          }}
+        />
+      )}
     </main>
   )
 }

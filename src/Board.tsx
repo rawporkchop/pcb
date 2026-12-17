@@ -5,7 +5,8 @@ import * as THREE from 'three'
 import Traces, { SignalTraces } from './Traces'
 import { LAYERS, TRACE_LAYERS, initialVisibility, type LayerId, type Visibility } from './layers'
 import { api, ApiError, authHeaders, fetchComments, postComment, remembered, shortDate, type Comment } from './api'
-import { loadData, parts, roles, signal } from './data'
+import { parts, roles, signal, slides } from './data'
+import { noAutofill } from './fields'
 
 const url = `${api}/data/board.glb`
 const YELLOW = new THREE.Color('#f2c230')
@@ -161,17 +162,6 @@ function partName(id: string) {
   const p = parts[id]
   return p.mpn || p.value
 }
-
-const noAutofill = {
-  type: 'text',
-  autoComplete: 'off',
-  autoCorrect: 'off',
-  autoCapitalize: 'off',
-  spellCheck: false,
-  'data-1p-ignore': true,
-  'data-lpignore': 'true',
-  'data-form-type': 'other',
-} as const
 
 function Composer({ id, onPosted, onCancel, onLocked }: {
   id: string
@@ -348,7 +338,7 @@ function SignalKey({ stages, onToggle }: { stages: Record<string, boolean>; onTo
 
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
 
-function Viewer({ onLocked }: { onLocked: () => void }) {
+export default function Board({ onLocked }: { onLocked: () => void }) {
   const [sel, setSel] = useState<Selection | null>(null)
   const [visible, setVisible] = useState<Visibility>(initialVisibility)
   // The top-left panel shows the layer list (L) or the signal-path key (S), one at a time.
@@ -417,7 +407,7 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
 
   return (
     <section className="board">
-      <p className="caption">LIMIT-1 Audio R5.3. 150 × 72 mm, 4 layers. Click a part.</p>
+      <p className="caption">{slides.board.caption}</p>
       <div className="hints">
         <button onClick={() => setPanel(p => (p === 'layers' ? null : 'layers'))}>
           Layers <kbd>L</kbd>
@@ -482,73 +472,5 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
         <OrbitControls makeDefault enableDamping minDistance={0.05} maxDistance={0.5} />
       </Canvas>
     </section>
-  )
-}
-
-// The passcode unlocks the model and part data, which the Worker serves to nobody else.
-function Gate({ error, onUnlock }: { error: string; onUnlock: (passcode: string) => void }) {
-  const [passcode, setPasscode] = useState('')
-  return (
-    <section className="gate">
-      <form
-        autoComplete="off"
-        onSubmit={e => {
-          e.preventDefault()
-          if (passcode) onUnlock(passcode)
-        }}
-      >
-        <p>The board is shared with reviewers only.</p>
-        {/* A text field masked with CSS, so browsers don't offer to save or fill a password. */}
-        <input {...noAutofill} className="masked" autoFocus placeholder="Passcode" value={passcode} onChange={e => setPasscode(e.target.value)} />
-        <button type="submit" disabled={!passcode}>Open</button>
-        {error && <p className="muted">{error}</p>}
-      </form>
-    </section>
-  )
-}
-
-export default function Board() {
-  const [state, setState] = useState<'checking' | 'locked' | 'open'>(() => (remembered.get('passcode') ? 'checking' : 'locked'))
-  const [error, setError] = useState('')
-
-  const unlock = async () => {
-    setState('checking')
-    try {
-      await loadData()
-      setError('')
-      setState('open')
-    } catch (e) {
-      // Forget a passcode the Worker turned away, so it isn't retried on the next visit.
-      if (e instanceof ApiError && (e.status === 401 || e.status === 429)) remembered.set('passcode', '')
-      setError(e instanceof Error ? e.message : 'Couldn’t load the board')
-      setState('locked')
-    }
-  }
-
-  useEffect(() => {
-    if (state === 'checking') unlock()
-    // Only the remembered-passcode check on first render.
-  }, [])
-
-  if (state === 'open') {
-    return (
-      <Viewer
-        onLocked={() => {
-          remembered.set('passcode', '')
-          setError('Passcode changed. Enter the new one.')
-          setState('locked')
-        }}
-      />
-    )
-  }
-  if (state === 'checking') return <p className="loading gate">Loading</p>
-  return (
-    <Gate
-      error={error}
-      onUnlock={passcode => {
-        remembered.set('passcode', passcode)
-        unlock()
-      }}
-    />
   )
 }

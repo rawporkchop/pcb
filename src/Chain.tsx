@@ -1,13 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { images, slides } from './data'
 
 // A typical live rig: the guitar feeds either an analog pedalboard or a modeler, and either one feeds the amp.
-const nodes = [
-  { id: 'guitar', src: 'guitar.jpg', name: 'Guitar', price: '≈ $700' },
-  { id: 'pedals', src: 'pedalboard.jpg', name: 'Analog pedalboard', price: '≈ $1,000' },
-  { id: 'quad', src: 'quad-cortex-mini.jpg', name: 'Quad Cortex Mini', price: '≈ $1,400' },
-  { id: 'amp', src: 'amp.jpg', name: 'Tube amp', price: '≈ $750' },
-]
-
+// The nodes' words and photos come from the Worker; the shape of the chain is fixed here.
 const links = [
   ['guitar', 'pedals'],
   ['guitar', 'quad'],
@@ -56,7 +51,7 @@ export default function Chain() {
 
   return (
     <section className="chain" ref={root}>
-      <p className="caption">A live guitar rig</p>
+      <p className="caption">{slides.rig.caption}</p>
       <svg className="chain-lines" aria-hidden="true">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -65,9 +60,9 @@ export default function Chain() {
         </defs>
         {paths.map((d, i) => <path key={i} d={d} markerEnd="url(#arrow)" />)}
       </svg>
-      {nodes.map(n => (
+      {slides.rig.nodes.map(n => (
         <figure key={n.id} data-node={n.id} style={{ gridArea: n.id }}>
-          <img src={`${import.meta.env.BASE_URL}images/${n.src}`} alt={n.name} />
+          <img src={images[n.image]} alt={n.name} />
           <figcaption>
             {n.name}
             <span>{n.price}</span>

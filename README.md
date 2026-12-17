@@ -6,8 +6,9 @@ Slides for the LIMIT-1 Audio board: a title, a typical live rig, the idea behind
 slide: L opens the layer list, T shows traces, S colours the signal path, M comments on the selected part, A lists
 all comments.
 
-This repo holds only the viewer. The board model, part data and comments sit behind a passcode in a Cloudflare Worker
-that lives in a separate private repo. The site reads its address from the `API_URL` repository variable at build time
+This repo holds only the viewer. Every slide's words and photos, the board model, the part data and the comments sit
+behind a passcode in a Cloudflare Worker that lives in a separate private repo; until it accepts the passcode, the site
+shows only a passcode prompt. The site reads its address from the `API_URL` repository variable at build time
 (`VITE_API_URL` in `.env.local` for local work).
 
 ## Font
