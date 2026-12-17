@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Bounds, Bvh, Center, Environment, Html, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
-import Traces, { SignalTraces } from './Traces'
+import Traces, { isNet, netCenter, netInfo, targetLabel, type NetPick } from './Traces'
 import { LAYERS, TRACE_LAYERS, initialVisibility, type LayerId, type Visibility } from './layers'
 import { api, ApiError, authHeaders, fetchComments, postComment, remembered, shortDate, type Comment } from './api'
 import { parts, roles, signal, slides } from './data'
@@ -13,7 +13,9 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 const url = `${api}/data/board.glb`
 const YELLOW = new THREE.Color('#f2c230')
 
-type Selection = { ref: string; point: THREE.Vector3 }
+// What's selected: parts ("U3") and traces as whole nets ("net:I2S_BCLK"). Shift-click adds and removes. The popover
+// sits at the last thing added.
+type Selection = { items: string[]; point: THREE.Vector3 }
 type Locate = (ref: string) => THREE.Vector3 | null
 
 // Nearest ancestor named after a reference designator.
@@ -47,12 +49,12 @@ function shown(o: THREE.Object3D | null) {
   return true
 }
 
-function Model({ selected, commented, visible, onSelect, onReady, locate }: {
-  selected: string | null
+function Model({ selected, commented, visible, onPick, onReady, locate }: {
+  selected: Set<string>
   commented: Set<string>
   visible: Visibility
   onReady: () => void
-  onSelect: (s: Selection | null) => void
+  onPick: NetPick
   locate: RefObject<Locate | null>
 }) {
   const { scene } = useGLTF(url, false, true, loader => loader.setRequestHeader(authHeaders()))
@@ -118,10 +120,10 @@ function Model({ selected, commented, visible, onSelect, onReady, locate }: {
 
   // Only selected, hovered and commented parts differ from their base look, so restyle just those.
   useEffect(() => {
-    const touched = new Set([hovered, selected, ...commented].filter((r): r is string => !!r))
+    const touched = new Set([hovered, ...selected, ...commented].filter((r): r is string => !!r))
     for (const ref of touched) {
       for (const { mesh, base } of meshes.get(ref) ?? []) {
-        mesh.material = ref === selected ? active : ref === hovered ? hover : tinted(base)
+        mesh.material = selected.has(ref) ? active : ref === hovered ? hover : tinted(base)
       }
     }
     invalidate()
@@ -133,8 +135,7 @@ function Model({ selected, commented, visible, onSelect, onReady, locate }: {
   const click = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4 || !shown(e.object)) return
     e.stopPropagation()
-    const ref = refOf(e.object)
-    onSelect(ref ? { ref, point: e.point.clone() } : null)
+    onPick(refOf(e.object), e.point.clone(), e.shiftKey || e.metaKey || e.ctrlKey)
   }
 
   return (
@@ -238,8 +239,14 @@ function partName(id: string) {
   return p.mpn || p.value
 }
 
-function Composer({ id, onPosted, onCancel, onLocked }: {
-  id: string
+// "U3", "U3 and I2S_BCLK", "U3, R12 and I2S_BCLK".
+function listLabel(targets: string[]) {
+  const names = targets.map(targetLabel)
+  return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+function Composer({ targets, onPosted, onCancel, onLocked }: {
+  targets: string[]
   onPosted: (c: Comment) => void
   onCancel: () => void
   onLocked: () => void
@@ -257,7 +264,7 @@ function Composer({ id, onPosted, onCancel, onLocked }: {
     setError('')
     remembered.set('name', author)
     try {
-      onPosted(await postComment({ ref: id, body, author }))
+      onPosted(await postComment({ targets, body, author }))
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onLocked()
       setError(e instanceof Error ? e.message : 'Couldn’t post comment')
@@ -278,7 +285,7 @@ function Composer({ id, onPosted, onCancel, onLocked }: {
         if (e.key === 'Escape') onCancel()
       }}
     >
-      <textarea autoFocus rows={3} maxLength={2000} placeholder={`Comment on ${id}`} value={body} onChange={e => setBody(e.target.value)} />
+      <textarea autoFocus rows={3} maxLength={2000} placeholder={`Comment on ${listLabel(targets)}`} value={body} onChange={e => setBody(e.target.value)} />
       {askName && (
         <div className="composer-row">
           <input {...noAutofill} placeholder="Name" maxLength={40} value={author} onChange={e => setAuthor(e.target.value)} />
@@ -293,14 +300,7 @@ function Composer({ id, onPosted, onCancel, onLocked }: {
   )
 }
 
-function Popover({ id, comments, composing, onPosted, onCancel, onLocked }: {
-  id: string
-  comments: Comment[]
-  composing: boolean
-  onPosted: (c: Comment) => void
-  onCancel: () => void
-  onLocked: () => void
-}) {
+function PartInfo({ id }: { id: string }) {
   const p = parts[id]
   const role = roles[id] ?? p.sheet
   const showPackage = !/^(J|SW|H|TP)\d/.test(id)
@@ -308,7 +308,7 @@ function Popover({ id, comments, composing, onPosted, onCancel, onLocked }: {
     ? 'Not populated'
     : p.library === 'Extended' && p.preferred ? 'Extended, preferred' : p.library
   return (
-    <div className="pop" onPointerDown={e => e.stopPropagation()}>
+    <>
       <div className="pop-head">
         <strong>{id}</strong>
         <span>{lib}</span>
@@ -319,28 +319,84 @@ function Popover({ id, comments, composing, onPosted, onCancel, onLocked }: {
       <div className="pop-meta">
         {[showPackage && shortPackage(p.package), p.lcsc, p.side === 'bottom' && 'bottom side'].filter(Boolean).join(' · ')}
       </div>
+    </>
+  )
+}
+
+function NetDetails({ name }: { name: string }) {
+  const { length, sides, vias, stage } = useMemo(() => netInfo(name), [name])
+  return (
+    <>
+      <div className="pop-head">
+        <strong>{name}</strong>
+        <span>Trace</span>
+      </div>
+      {stage && <div className="pop-role">{stage.name}</div>}
+      <div className="pop-meta">
+        {[`${length.toFixed(1)} mm`, sides.join(' and '), vias > 0 && `${vias} via${vias > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
+      </div>
+    </>
+  )
+}
+
+function Popover({ items, comments, composing, onPosted, onCancel, onLocked }: {
+  items: string[]
+  comments: Comment[]
+  composing: boolean
+  onPosted: (c: Comment) => void
+  onCancel: () => void
+  onLocked: () => void
+}) {
+  const [only] = items
+  return (
+    <div className="pop" onPointerDown={e => e.stopPropagation()}>
+      {items.length > 1 ? (
+        <>
+          <div className="pop-head">
+            <strong>{items.length} selected</strong>
+          </div>
+          <ul className="pop-items">
+            {items.map(t => (
+              <li key={t}>
+                {targetLabel(t)} <span className="muted">{isNet(t) ? 'trace' : partName(t)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : isNet(only) ? (
+        <NetDetails name={targetLabel(only)} />
+      ) : (
+        <PartInfo id={only} />
+      )}
       {comments.length > 0 && (
         <ul className="pop-comments">
-          {comments.map(c => <CommentItem key={c.number} comment={c} />)}
+          {comments.map(c => (
+            <li key={c.number}>
+              <CommentItem comment={c} />
+            </li>
+          ))}
         </ul>
       )}
-      {composing && <Composer id={id} onPosted={onPosted} onCancel={onCancel} onLocked={onLocked} />}
+      {composing && <Composer targets={items} onPosted={onPosted} onCancel={onCancel} onLocked={onLocked} />}
+      {!composing && <p className="pop-hint muted">Shift-click to select more</p>}
     </div>
   )
 }
 
-function CommentItem({ comment }: { comment: Comment }) {
+// A comment on several things says what they are, since the popover may show it from only one of them.
+function CommentItem({ comment, showTargets = comment.targets.length > 1 }: { comment: Comment; showTargets?: boolean }) {
   return (
-    <li>
+    <>
+      {showTargets && <div className="muted comment-targets">On {listLabel(comment.targets)}</div>}
       <p>{comment.body}</p>
       <a className="muted" href={comment.url} target="_blank" rel="noreferrer">
         {[comment.author, shortDate(comment.created)].filter(Boolean).join(' · ')}
       </a>
-    </li>
+    </>
   )
 }
 
-function CommentList({ comments, error, onPick }: { comments: Comment[]; error: string; onPick: (ref: string) => void }) {
+function CommentList({ comments, error, onPick }: { comments: Comment[]; error: string; onPick: (targets: string[]) => void }) {
   return (
     <aside className="comment-list" onPointerDown={e => e.stopPropagation()}>
       <div className="pop-head">
@@ -348,16 +404,19 @@ function CommentList({ comments, error, onPick }: { comments: Comment[]; error: 
         <span>{comments.length}</span>
       </div>
       {error && <p className="muted">{error}</p>}
-      {!error && comments.length === 0 && <p className="muted">No comments yet. Select a part and press M.</p>}
+      {!error && comments.length === 0 && <p className="muted">No comments yet. Select parts or traces and press M.</p>}
       <ul>
-        {comments.map(c => (
-          <li key={c.number}>
-            <button className="comment-ref" onClick={() => onPick(c.ref)}>
-              {c.ref} <span className="muted">{partName(c.ref)}</span>
-            </button>
-            <CommentItem comment={c} />
-          </li>
-        ))}
+        {comments.map(c => {
+          const [only] = c.targets
+          return (
+            <li key={c.number}>
+              <button className="comment-ref" onClick={() => onPick(c.targets)}>
+                {listLabel(c.targets)} {c.targets.length === 1 && <span className="muted">{isNet(only) ? 'trace' : partName(only)}</span>}
+              </button>
+              <CommentItem comment={c} showTargets={false} />
+            </li>
+          )
+        })}
       </ul>
     </aside>
   )
@@ -411,6 +470,9 @@ function SignalKey({ stages, onToggle }: { stages: Record<string, boolean>; onTo
   )
 }
 
+// The selection with some items taken out; nothing left means nothing selected.
+const withItems = (sel: Selection, items: string[]): Selection | null => (items.length ? { ...sel, items } : null)
+
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
 
 export default function Board({ onLocked, slide }: { onLocked: () => void; slide: number }) {
@@ -426,18 +488,24 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
   const [ready, setReady] = useState(false)
   const onReady = useCallback(() => setReady(true), [])
   const locate = useRef<Locate | null>(null)
+  const traceFrame = useRef<THREE.Group>(null)
 
   useEffect(() => {
     fetchComments().then(setComments, (e: Error) => setLoadError(e.message))
   }, [])
 
-  const commented = useMemo(() => new Set(comments.map(c => c.ref)), [comments])
+  const commented = useMemo(() => new Set(comments.flatMap(c => c.targets)), [comments])
+  const { selectedParts, selectedNets } = useMemo(() => {
+    const items = sel?.items ?? []
+    return { selectedParts: new Set(items.filter(t => !isNet(t))), selectedNets: items.filter(isNet).map(targetLabel) }
+  }, [sel])
+  const commentedNets = useMemo(() => new Set([...commented].filter(isNet).map(targetLabel)), [commented])
 
   const traces = TRACE_LAYERS.some(id => visible[id])
   const toggleTraces = () =>
     setVisible(v => ({ ...v, ...Object.fromEntries(TRACE_LAYERS.map(id => [id, !TRACE_LAYERS.some(t => v[t])])) }))
   const toggleLayer = (id: LayerId) => {
-    if (id === 'components' && visible.components) choose(null)
+    if (id === 'components' && visible.components && sel) choose(withItems(sel, sel.items.filter(isNet)))
     setVisible(v => ({ ...v, [id]: !v[id] }))
   }
 
@@ -456,8 +524,18 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
   // A selection you make yourself: the leader shares it; a follower who picks something stops following.
   const choose = (s: Selection | null) => {
     select(s)
-    if (live.isLeader()) live.send('state', { state: { selected: s && { ref: s.ref, point: s.point.toArray() } } })
+    if (live.isLeader()) live.send('state', { state: { selected: s && { items: s.items, point: s.point.toArray() } } })
     else if (live.get().leader) live.follow(false)
+  }
+
+  // A click on a part or trace selects just it; with shift it's added, or taken out if it was already in. A plain click
+  // on bare board clears the selection.
+  const onPick: NetPick = (target, point, add) => {
+    if (!add) return choose(target ? { items: [target], point } : null)
+    if (!target) return
+    if (!sel) return choose({ items: [target], point })
+    if (!sel.items.includes(target)) return choose({ items: [...sel.items, target], point })
+    choose(withItems(sel, sel.items.filter(t => t !== target)))
   }
 
   // Following: show the leader's selection.
@@ -465,7 +543,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
   const leaderSelected = useLive(st => st.selected)
   useEffect(() => {
     if (!following || leaderSelected === undefined) return
-    select(leaderSelected && { ref: leaderSelected.ref, point: new THREE.Vector3(...leaderSelected.point) })
+    select(leaderSelected && { items: leaderSelected.items, point: new THREE.Vector3(...leaderSelected.point) })
   }, [following, leaderSelected])
 
   useEffect(() => {
@@ -490,9 +568,16 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
     return () => window.removeEventListener('keydown', onKey)
   }, [sel, listOpen, panel, visible])
 
-  const pick = (ref: string) => {
-    const point = locate.current?.(ref)
-    if (point) choose({ ref, point })
+  // Where a target sits on the board, in world space, for a popover opened from the comment list.
+  const where = (target: string) => {
+    if (!isNet(target)) return locate.current?.(target) ?? null
+    const p = netCenter(targetLabel(target))
+    return p && traceFrame.current ? traceFrame.current.localToWorld(p) : null
+  }
+
+  const pick = (targets: string[]) => {
+    const point = targets.map(where).find(p => p)
+    if (point) choose({ items: targets, point })
   }
 
   return (
@@ -530,7 +615,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
         frameloop="demand"
         camera={{ position: [0, 0.14, 0.1], fov: 35, near: 0.001, far: 10 }}
         dpr={[1, 1.5]}
-        onPointerMissed={() => choose(null)}
+        onPointerMissed={e => !e.shiftKey && choose(null)}
       >
         <color attach="background" args={['#ffffff']} />
         <ambientLight intensity={0.6} />
@@ -544,18 +629,31 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
           <Bvh firstHitOnly>
             <Bounds fit clip observe margin={1.05} maxDuration={0}>
               <Center>
-                <Model selected={sel?.ref ?? null} commented={commented} visible={visible} onSelect={choose} onReady={onReady} locate={locate} />
-                <Traces top={visible['copper-top']} bottom={visible['copper-bottom']} vias={visible.vias} />
-                <SignalTraces visible={visible.signal} stages={stages} />
+                <Model selected={selectedParts} commented={commented} visible={visible} onPick={onPick} onReady={onReady} locate={locate} />
+                <group ref={traceFrame}>
+                  <Traces
+                    top={visible['copper-top']}
+                    bottom={visible['copper-bottom']}
+                    vias={visible.vias}
+                    signalPath={visible.signal}
+                    stages={stages}
+                    selected={selectedNets}
+                    commented={commentedNets}
+                    onPick={onPick}
+                  />
+                </group>
               </Center>
             </Bounds>
           </Bvh>
         </Suspense>
-        {sel && (
-          <Html position={sel.point} zIndexRange={[10, 0]}>
+        {/* Not before the model is in: mounted while the canvas is still loading, drei's Html loses its DOM node (seen
+            when a viewer joins with something already selected). Its box covers the point the popover is pinned to, so
+            it lets clicks through to the board. */}
+        {sel && ready && (
+          <Html position={sel.point} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
             <Popover
-              id={sel.ref}
-              comments={comments.filter(c => c.ref === sel.ref)}
+              items={sel.items}
+              comments={comments.filter(c => c.targets.some(t => sel.items.includes(t)))}
               composing={composing}
               onPosted={c => {
                 setComments(list => [c, ...list])

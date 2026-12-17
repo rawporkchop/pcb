@@ -7,7 +7,7 @@ import { api, remembered } from './api'
 
 type Vec = [number, number, number]
 export type Camera = { p: Vec; t: Vec } // camera position and orbit target, world coordinates
-export type Selected = { ref: string; point: Vec } | null
+export type Selected = { items: string[]; point: Vec } | null
 export type Pointer = { slide: number; x: number; y: number; p?: Vec } | null // x, y: 0–1 of the window; p: on the board
 
 export type Live = {
@@ -29,6 +29,13 @@ const cameraListeners = new Set<(c: Camera) => void>()
 let camera: Camera | null = null
 let socket: WebSocket | null = null
 let retry = 0
+
+// The room may still hold a selection saved before several things could be selected: { ref, point }.
+function selected(s: { items?: string[]; ref?: string; point: Vec } | null | undefined): Selected | undefined {
+  if (!s) return s
+  const items = s.items ?? (s.ref ? [s.ref] : [])
+  return items.length ? { items, point: s.point } : null
+}
 
 function set(patch: Partial<Live>) {
   state = { ...state, ...patch }
@@ -54,12 +61,12 @@ export const live = {
         retry = 0
         if (msg.leaderDenied) remembered.set('leader', '')
         camera = msg.camera ?? null
-        set({ connected: true, role: msg.role, leaderDenied: msg.leaderDenied, slide: msg.state.slide, selected: msg.state.selected })
+        set({ connected: true, role: msg.role, leaderDenied: msg.leaderDenied, slide: msg.state.slide, selected: selected(msg.state.selected) })
         if (camera) cameraListeners.forEach(l => l(camera!))
       } else if (msg.type === 'presence') {
         set({ viewers: msg.viewers, leader: msg.leader, ...(!msg.leader && { pointer: null }) })
       } else if (msg.type === 'state') {
-        set({ slide: msg.state.slide, selected: msg.state.selected })
+        set({ slide: msg.state.slide, selected: selected(msg.state.selected) })
       } else if (msg.type === 'camera') {
         camera = msg.camera
         cameraListeners.forEach(l => l(msg.camera))

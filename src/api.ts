@@ -1,6 +1,7 @@
 // Client for the Worker (in the private pcb-private repo), which holds the board data and the comments
 // behind one shared passcode.
-export type Comment = { number: number; ref: string; body: string; author: string; created: string; url: string }
+// targets: parts ("U3") and traces as whole nets ("net:I2S_BCLK").
+export type Comment = { number: number; targets: string[]; body: string; author: string; created: string; url: string }
 
 export const api = import.meta.env.VITE_API_URL as string | undefined
 
@@ -47,7 +48,7 @@ export async function apiBlob(path: string): Promise<Blob> {
 
 export const fetchComments = () => apiFetch<Comment[]>('/comments')
 
-export const postComment = (input: { ref: string; body: string; author: string }) =>
+export const postComment = (input: { targets: string[]; body: string; author: string }) =>
   apiFetch<Comment>('/comments', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

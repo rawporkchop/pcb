@@ -208,6 +208,7 @@ kbd {
   line-height: 1.35;
   cursor: default;
   user-select: text;
+  pointer-events: auto;
 }
 
 .pop-head {
@@ -225,6 +226,10 @@ kbd {
 .muted { color: var(--muted); }
 
 .pop ul, .comment-list ul { list-style: none; padding: 0; }
+
+.pop-items { max-height: 140px; overflow-y: auto; }
+.pop-items .muted, .comment-targets { font-size: 13px; }
+.pop-hint { margin-top: 6px; font-size: 12px; }
 
 .pop-comments {
   margin-top: 8px;
@@ -545,7 +550,7 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 
 /* Touch screens have no keyboard shortcuts to show. */
 @media (hover: none) and (pointer: coarse) {
-  kbd, .keys { display: none; }
+  kbd, .keys, .pop-hint { display: none; }
 }
 
 
