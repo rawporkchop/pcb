@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Bounds, Bvh, Center, Environment, Html, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
@@ -339,17 +339,50 @@ function NetDetails({ name }: { name: string }) {
   )
 }
 
-function Popover({ items, comments, composing, onPosted, onCancel, onLocked }: {
+function Popover({ items, comments, composing, onMoved, onPosted, onCancel, onLocked }: {
   items: string[]
   comments: Comment[]
   composing: boolean
+  onMoved: () => void
   onPosted: (c: Comment) => void
   onCancel: () => void
   onLocked: () => void
 }) {
   const [only] = items
+  // Dragged by its heading, and minimized until the selection ends: Board remounts it for each new selection, which
+  // puts it back in place. M brings it back to write a comment.
+  const [offset, setOffset] = useState<[number, number]>([0, 0])
+  const [minimized, setMinimized] = useState(false)
+  useEffect(() => {
+    if (composing) setMinimized(false)
+  }, [composing])
+
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    const target = e.target as HTMLElement
+    if (e.button !== 0 || !target.closest('.pop-head') || target.closest('button')) return
+    e.preventDefault() // no text selection while dragging
+    const el = e.currentTarget
+    const [x0, y0] = [e.clientX - offset[0], e.clientY - offset[1]]
+    const move = (m: PointerEvent) => setOffset([m.clientX - x0, m.clientY - y0])
+    const end = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', end)
+      el.removeEventListener('pointercancel', end)
+    }
+    el.setPointerCapture(e.pointerId)
+    onMoved()
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', end)
+    el.addEventListener('pointercancel', end)
+  }
+
+  if (minimized) return null
   return (
-    <div className="pop" onPointerDown={e => e.stopPropagation()}>
+    <div className="pop" style={{ '--dx': `${offset[0]}px`, '--dy': `${offset[1]}px` } as CSSProperties} onPointerDown={drag}>
+      <button className="pop-min" aria-label="Minimize" title="Minimize until the selection changes" onClick={() => setMinimized(true)}>
+        −
+      </button>
       {items.length > 1 ? (
         <>
           <div className="pop-head">
@@ -516,7 +549,18 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
   }
   const toggleStage = (id: string) => setStages(st => ({ ...st, [id]: st[id] === false }))
 
+  // Each new selection gets a fresh popover (back in place, not minimized). Adding to or taking from the selection
+  // keeps the same one; a selection sharing nothing with the last is new.
+  const [session, setSession] = useState(0)
+  const current = useRef<Selection | null>(null)
+  const moved = useRef(false) // the popover was dragged, so it stays put as things are added
   const select = (s: Selection | null) => {
+    const prev = current.current
+    if (!s || !prev || !s.items.some(t => prev.items.includes(t))) {
+      setSession(n => n + 1)
+      moved.current = false
+    }
+    current.current = s
     setSel(s)
     setComposing(false)
   }
@@ -534,7 +578,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
     if (!add) return choose(target ? { items: [target], point } : null)
     if (!target) return
     if (!sel) return choose({ items: [target], point })
-    if (!sel.items.includes(target)) return choose({ items: [...sel.items, target], point })
+    if (!sel.items.includes(target)) return choose({ items: [...sel.items, target], point: moved.current ? sel.point : point })
     choose(withItems(sel, sel.items.filter(t => t !== target)))
   }
 
@@ -652,6 +696,8 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
         {sel && ready && (
           <Html position={sel.point} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
             <Popover
+              key={session}
+              onMoved={() => (moved.current = true)}
               items={sel.items}
               comments={comments.filter(c => c.targets.some(t => sel.items.includes(t)))}
               composing={composing}

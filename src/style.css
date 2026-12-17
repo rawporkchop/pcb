@@ -198,7 +198,8 @@ kbd {
 }
 
 .pop {
-  transform: translate(12px, -50%);
+  position: relative;
+  transform: translate(calc(12px + var(--dx, 0px)), calc(-50% + var(--dy, 0px)));
   width: max-content;
   max-width: 260px;
   padding: 10px 12px;
@@ -219,6 +220,27 @@ kbd {
 }
 
 .pop-head strong { font-weight: normal; font-size: 18px; }
+
+/* The popover is dragged by its heading; the minimize button sits in the heading's top right. */
+.pop .pop-head { padding-right: 22px; cursor: move; touch-action: none; }
+
+.pop-min {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.pop-min:hover { color: var(--fg); }
 .pop-head span { color: var(--muted); align-self: baseline; }
 .pop-role { margin-top: 4px; }
 .pop-meta { margin-top: 4px; color: var(--muted); }
