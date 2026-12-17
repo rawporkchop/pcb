@@ -63,7 +63,9 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
     if (!file) return
     setText(undefined)
     setError('')
-    load(texts, base + file, () => apiBlob(base + file).then(b => b.text())).then(
+    // A leading front-matter block (e.g. `label:` for the tab name) is for the document list, not the page.
+    const body = (b: Blob) => b.text().then(t => t.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''))
+    load(texts, base + file, () => apiBlob(base + file).then(body)).then(
       t => {
         setText(t)
         article.current?.scrollTo(0, 0)
