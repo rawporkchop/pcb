@@ -1,0 +1,52 @@
+// Client for the Worker (in the private pcb-private repo), which holds the board data and the comments
+// behind one shared passcode.
+export type Comment = { number: number; ref: string; body: string; author: string; created: string; url: string }
+
+export const api = import.meta.env.VITE_API_URL as string | undefined
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+// Name and passcode are remembered per browser so they're only asked for once.
+export const remembered = {
+  get(key: 'name' | 'passcode') {
+    try {
+      return localStorage.getItem(`comments.${key}`) ?? ''
+    } catch {
+      return ''
+    }
+  },
+  set(key: 'name' | 'passcode', value: string) {
+    try {
+      if (value) localStorage.setItem(`comments.${key}`, value)
+      else localStorage.removeItem(`comments.${key}`)
+    } catch {
+      // Private mode: ask again next time.
+    }
+  },
+}
+
+export const authHeaders = () => ({ 'X-Passcode': remembered.get('passcode') })
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${api}${path}`, { ...init, headers: { ...authHeaders(), ...init.headers } })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(data.error ?? 'Request failed', res.status)
+  return data
+}
+
+export const fetchComments = () => apiFetch<Comment[]>('/comments')
+
+export const postComment = (input: { ref: string; body: string; author: string }) =>
+  apiFetch<Comment>('/comments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+
+export function shortDate(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
