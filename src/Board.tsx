@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Bounds, Bvh, Center, Environment, Html, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import Traces, { SignalTraces } from './Traces'
@@ -7,6 +7,8 @@ import { LAYERS, TRACE_LAYERS, initialVisibility, type LayerId, type Visibility 
 import { api, ApiError, authHeaders, fetchComments, postComment, remembered, shortDate, type Comment } from './api'
 import { parts, roles, signal, slides } from './data'
 import { noAutofill } from './fields'
+import { every, live, pointing, useLive, type Camera } from './live'
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 
 const url = `${api}/data/board.glb`
 const YELLOW = new THREE.Color('#f2c230')
@@ -142,15 +144,88 @@ function Model({ selected, commented, visible, onSelect, onReady, locate }: {
       onPointerMove={(e: ThreeEvent<PointerEvent>) => {
         if (!shown(e.object)) return
         e.stopPropagation()
+        pointing.onModel = e.point.toArray()
         const ref = refOf(e.object)
         if (ref !== hovered) setHovered(ref)
         document.body.style.cursor = ref ? 'pointer' : ''
       }}
       onPointerOut={() => {
+        pointing.onModel = null
         setHovered(null)
         document.body.style.cursor = ''
       }}
     />
+  )
+}
+
+// Presenting, inside the canvas. Leader: report the camera as it moves. Follower: glide to the leader's camera, and
+// stop following as soon as you orbit or zoom yourself.
+function LiveCamera() {
+  const camera = useThree(s => s.camera)
+  const controls = useThree(s => s.controls) as OrbitControlsImpl | null
+  const invalidate = useThree(s => s.invalidate)
+  const following = useLive(s => s.role === 'viewer' && !!s.leader && s.following)
+  const isLeader = useLive(s => s.role === 'leader')
+  const goal = useRef<Camera | null>(null)
+  const p = useMemo(() => new THREE.Vector3(), [])
+  const t = useMemo(() => new THREE.Vector3(), [])
+
+  useEffect(() => {
+    if (!controls) return
+    const report = every(66, () => live.send('camera', { camera: { p: camera.position.toArray(), t: controls.target.toArray() } }))
+    if (live.isLeader()) report() // so viewers who arrive see the leader's view straight away
+    const onChange = () => live.isLeader() && report()
+    const onStart = () => {
+      if (live.isLeader()) return
+      goal.current = null
+      if (live.get().leader) live.follow(false)
+    }
+    controls.addEventListener('change', onChange)
+    controls.addEventListener('start', onStart)
+    const off = live.onCamera(c => {
+      if (live.isFollowing()) {
+        goal.current = c
+        invalidate()
+      }
+    })
+    return () => {
+      controls.removeEventListener('change', onChange)
+      controls.removeEventListener('start', onStart)
+      off()
+    }
+  }, [camera, controls, invalidate, isLeader])
+
+  // Starting (or resuming) to follow jumps to the leader's latest view.
+  useEffect(() => {
+    const c = live.camera()
+    if (following && c) {
+      goal.current = c
+      invalidate()
+    }
+  }, [following, invalidate])
+
+  useFrame(() => {
+    const g = goal.current
+    if (!g || !controls) return
+    p.fromArray(g.p)
+    t.fromArray(g.t)
+    camera.position.lerp(p, 0.25)
+    controls.target.lerp(t, 0.25)
+    controls.update()
+    if (camera.position.distanceTo(p) < 1e-5 && controls.target.distanceTo(t) < 1e-5) goal.current = null
+    else invalidate()
+  })
+  return null
+}
+
+// The leader's pointer on the model, as a ring at the 3D point, so it marks the same part whatever the window size.
+function LivePointer({ slide }: { slide: number }) {
+  const pointer = useLive(s => (s.role === 'viewer' ? s.pointer : null))
+  if (!pointer?.p || pointer.slide !== slide) return null
+  return (
+    <Html position={pointer.p} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+      <div className="live-pointer live-pointer-3d" />
+    </Html>
   )
 }
 
@@ -338,7 +413,7 @@ function SignalKey({ stages, onToggle }: { stages: Record<string, boolean>; onTo
 
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
 
-export default function Board({ onLocked }: { onLocked: () => void }) {
+export default function Board({ onLocked, slide }: { onLocked: () => void; slide: number }) {
   const [sel, setSel] = useState<Selection | null>(null)
   const [visible, setVisible] = useState<Visibility>(initialVisibility)
   // The top-left panel shows the layer list (L) or the signal-path key (S), one at a time.
@@ -362,7 +437,7 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
   const toggleTraces = () =>
     setVisible(v => ({ ...v, ...Object.fromEntries(TRACE_LAYERS.map(id => [id, !TRACE_LAYERS.some(t => v[t])])) }))
   const toggleLayer = (id: LayerId) => {
-    if (id === 'components' && visible.components) select(null)
+    if (id === 'components' && visible.components) choose(null)
     setVisible(v => ({ ...v, [id]: !v[id] }))
   }
 
@@ -378,9 +453,24 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
     setComposing(false)
   }
 
+  // A selection you make yourself: the leader shares it; a follower who picks something stops following.
+  const choose = (s: Selection | null) => {
+    select(s)
+    if (live.isLeader()) live.send('state', { state: { selected: s && { ref: s.ref, point: s.point.toArray() } } })
+    else if (live.get().leader) live.follow(false)
+  }
+
+  // Following: show the leader's selection.
+  const following = useLive(st => st.role === 'viewer' && !!st.leader && st.following)
+  const leaderSelected = useLive(st => st.selected)
+  useEffect(() => {
+    if (!following || leaderSelected === undefined) return
+    select(leaderSelected && { ref: leaderSelected.ref, point: new THREE.Vector3(...leaderSelected.point) })
+  }, [following, leaderSelected])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
       if (key === 't') toggleTraces()
       if (key === 'l') setPanel(p => (p === 'layers' ? null : 'layers'))
@@ -393,7 +483,7 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
       if (key === 'escape') {
         if (listOpen) setListOpen(false)
         else if (panel) setPanel(null)
-        else select(null)
+        else choose(null)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -402,7 +492,7 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
 
   const pick = (ref: string) => {
     const point = locate.current?.(ref)
-    if (point) select({ ref, point })
+    if (point) choose({ ref, point })
   }
 
   return (
@@ -433,7 +523,7 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
         frameloop="demand"
         camera={{ position: [0, 0.14, 0.1], fov: 35, near: 0.001, far: 10 }}
         dpr={[1, 1.5]}
-        onPointerMissed={() => select(null)}
+        onPointerMissed={() => choose(null)}
       >
         <color attach="background" args={['#ffffff']} />
         <ambientLight intensity={0.6} />
@@ -447,7 +537,7 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
           <Bvh firstHitOnly>
             <Bounds fit clip observe margin={1.05} maxDuration={0}>
               <Center>
-                <Model selected={sel?.ref ?? null} commented={commented} visible={visible} onSelect={select} onReady={onReady} locate={locate} />
+                <Model selected={sel?.ref ?? null} commented={commented} visible={visible} onSelect={choose} onReady={onReady} locate={locate} />
                 <Traces top={visible['copper-top']} bottom={visible['copper-bottom']} vias={visible.vias} />
                 <SignalTraces visible={visible.signal} stages={stages} />
               </Center>
@@ -470,6 +560,8 @@ export default function Board({ onLocked }: { onLocked: () => void }) {
           </Html>
         )}
         <OrbitControls makeDefault enableDamping minDistance={0.05} maxDistance={0.5} />
+        <LiveCamera />
+        <LivePointer slide={slide} />
       </Canvas>
     </section>
   )

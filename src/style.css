@@ -478,6 +478,55 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 .md th, .md td { padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e2e2; text-align: left; vertical-align: top; }
 .md th { font-weight: normal; color: var(--muted); border-bottom-color: var(--fg); }
 
+/* Presenting: status line bottom left, and the leader's pointer. */
+.presence {
+  position: absolute;
+  left: max(16px, 3vw);
+  bottom: 22px;
+  z-index: 2;
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.presence button {
+  font: inherit;
+  padding: 0;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.presence input {
+  font: inherit;
+  font-size: 14px;
+  width: 180px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.presence input:focus { outline: 1px solid var(--fg); outline-offset: 0; }
+.presence input.masked { -webkit-text-security: disc; text-security: disc; }
+
+/* Black ring with a white halo, so it reads on the white page and the black board alike. */
+.live-pointer {
+  position: absolute;
+  z-index: 5;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid var(--fg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg), inset 0 0 0 2px var(--bg);
+  pointer-events: none;
+}
+
+.live-pointer-3d { position: static; margin: 0; }
+
 /* Touch screens have no keyboard shortcuts to show. */
 @media (hover: none) and (pointer: coarse) {
   kbd, .keys { display: none; }

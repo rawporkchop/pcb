@@ -3,6 +3,8 @@ import { ApiError, remembered } from './api'
 import Chain from './Chain'
 import { docs, loadData, slides as content } from './data'
 import Gate from './Gate'
+import { every, live, pointing, useLive } from './live'
+import { noAutofill } from './fields'
 
 // three.js is most of the bundle; fetch it while the passcode is being checked.
 const loadBoard = () => import('./Board')
@@ -11,7 +13,7 @@ loadBoard()
 // The markdown renderer is only needed on the documents slide.
 const MarkdownViewer = lazy(() => import('./MarkdownViewer'))
 
-type SlideProps = { onLocked: () => void }
+type SlideProps = { onLocked: () => void; slide: number }
 
 const slides: ((props: SlideProps) => React.ReactNode)[] = [Title, Chain, Overview, Board, Docs]
 
@@ -56,10 +58,88 @@ function fromHash() {
   return n >= 0 && n < slides.length ? n : 0
 }
 
-function Deck({ onLocked }: SlideProps) {
+const typing = (e: Event) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
+
+// The leader's pointer on slides without a 3D view (and on the board when it isn't over the model).
+function PointerDot({ slide }: { slide: number }) {
+  const pointer = useLive(s => (s.role === 'viewer' ? s.pointer : null))
+  if (!pointer || pointer.slide !== slide || pointer.p) return null
+  return <div className="live-pointer" style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }} />
+}
+
+// Bottom-left line: who's presenting, whether you're following, and how many are watching. Shift+L signs in to lead.
+function PresenceBar({ slide, onFollow }: { slide: number; onFollow: () => void }) {
+  const s = useLive(st => st)
+  const [asking, setAsking] = useState(false)
+  const [code, setCode] = useState('')
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'L' && e.shiftKey) {
+        e.preventDefault()
+        if (live.isLeader()) {
+          remembered.set('leader', '')
+          live.reconnect()
+        } else setAsking(a => !a)
+      }
+      if (e.key.toLowerCase() === 'f' && !e.shiftKey && live.get().leader && live.get().role === 'viewer') onFollow()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onFollow])
+
+  if (asking) {
+    return (
+      <form
+        className="presence"
+        autoComplete="off"
+        onSubmit={e => {
+          e.preventDefault()
+          remembered.set('leader', code)
+          setAsking(false)
+          setCode('')
+          live.reconnect()
+        }}
+        onKeyDown={e => e.key === 'Escape' && setAsking(false)}
+      >
+        <input {...noAutofill} className="masked" autoFocus placeholder="Leader passcode" value={code} onChange={e => setCode(e.target.value)} />
+      </form>
+    )
+  }
+  if (!s.connected) return null
+
+  const watching = `${s.viewers} watching`
+  let text: React.ReactNode = watching
+  if (s.role === 'leader') {
+    text = <>Presenting · {watching} · hold <kbd>P</kbd> to point</>
+  } else if (s.leader && s.following) {
+    text = <>Following {s.leader} · {watching}</>
+  } else if (s.leader) {
+    text = (
+      <>
+        <button onClick={onFollow}>Follow {s.leader} <kbd>F</kbd></button>
+        {s.slide !== undefined && s.slide !== slide && <> · on slide {s.slide + 1}</>} · {watching}
+      </>
+    )
+  }
+  return <p className="presence">{s.leaderDenied ? 'Wrong leader passcode · ' : ''}{text}</p>
+}
+
+function Deck({ onLocked }: Pick<SlideProps, 'onLocked'>) {
   const [index, setIndex] = useState(fromHash)
+  const isLeader = useLive(s => s.role === 'leader')
+  const following = useLive(s => s.role === 'viewer' && !!s.leader && s.following)
+  const leaderSlide = useLive(s => s.slide)
+
+  const jump = useCallback((n: number) => {
+    setIndex(n)
+    history.replaceState(null, '', `#${n + 1}`)
+  }, [])
 
   const go = useCallback((d: number) => {
+    // Moving on your own stops following; F (or the button) picks it up again.
+    if (live.get().role === 'viewer' && live.get().leader) live.follow(false)
     setIndex(i => {
       const n = Math.min(slides.length - 1, Math.max(0, i + d))
       history.replaceState(null, '', `#${n + 1}`)
@@ -67,9 +147,49 @@ function Deck({ onLocked }: SlideProps) {
     })
   }, [])
 
+  useEffect(() => live.connect(), [])
+
+  // Leader: announce the slide. Follower: go where the leader is.
+  useEffect(() => {
+    if (isLeader) live.send('state', { state: { slide: index } })
+  }, [isLeader, index])
+  useEffect(() => {
+    if (following && leaderSlide !== undefined && leaderSlide < slides.length) jump(leaderSlide)
+  }, [following, leaderSlide, jump])
+
+  // Leader: hold P to show everyone where you're pointing.
+  useEffect(() => {
+    if (!isLeader) return
+    const send = every(50, (x: number, y: number) =>
+      live.send('pointer', { pointer: { slide: index, x, y, ...(pointing.onModel && { p: pointing.onModel }) } }))
+    let last = { x: 0.5, y: 0.5 }
+    const move = (e: PointerEvent) => {
+      last = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }
+      if (pointing.held) send(last.x, last.y)
+    }
+    const down = (e: KeyboardEvent) => {
+      if (typing(e) || e.repeat || e.key.toLowerCase() !== 'p' || e.metaKey || e.ctrlKey || e.altKey) return
+      pointing.held = true
+      send(last.x, last.y)
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'p' || !pointing.held) return
+      pointing.held = false
+      setTimeout(() => live.send('pointer', { pointer: null }), 60) // after any throttled send still in flight
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [isLeader, index])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
+      if (typing(e)) return
       if (['ArrowRight', 'PageDown', ' '].includes(e.key)) go(1)
       if (['ArrowLeft', 'PageUp'].includes(e.key)) go(-1)
     }
@@ -77,12 +197,16 @@ function Deck({ onLocked }: SlideProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [go])
 
+  const follow = useCallback(() => live.follow(true), [])
+
   const Slide = slides[index]
   return (
     <>
       <Suspense>
-        <Slide onLocked={onLocked} />
+        <Slide onLocked={onLocked} slide={index} />
       </Suspense>
+      <PointerDot slide={index} />
+      <PresenceBar slide={index} onFollow={follow} />
       <nav>
         <button onClick={() => go(-1)} disabled={index === 0} aria-label="Previous">←</button>
         <span>{index + 1} / {slides.length}</span>

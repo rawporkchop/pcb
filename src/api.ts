@@ -10,16 +10,16 @@ export class ApiError extends Error {
   }
 }
 
-// Name and passcode are remembered per browser so they're only asked for once.
+// Name, passcode and leader passcode are remembered per browser so they're only asked for once.
 export const remembered = {
-  get(key: 'name' | 'passcode') {
+  get(key: 'name' | 'passcode' | 'leader') {
     try {
       return localStorage.getItem(`comments.${key}`) ?? ''
     } catch {
       return ''
     }
   },
-  set(key: 'name' | 'passcode', value: string) {
+  set(key: 'name' | 'passcode' | 'leader', value: string) {
     try {
       if (value) localStorage.setItem(`comments.${key}`, value)
       else localStorage.removeItem(`comments.${key}`)
