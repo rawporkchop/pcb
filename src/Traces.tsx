@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
-import { traces, type Segment, type Via } from './data'
+import { signal, traces, type Segment, type Via } from './data'
 
 // Heights in the KiCad GLB (m): top mask 0.00156, top silk 0.001585, bottom mask -0.00005.
 const TOP_Y = 0.00157
@@ -9,7 +9,7 @@ const BOTTOM_Y = -0.00006
 const material = new THREE.MeshBasicMaterial({ color: '#8f8f8f', side: THREE.DoubleSide })
 
 // Flat strips with round ends, and via discs, in the GLB frame: x = board x, z = board y, metres.
-function build(segments: Segment[], vias: Via[], heights: number[]) {
+function build(segments: Segment[], vias: Via[], heights: number[], widen = 1) {
   const out: number[] = []
   for (const y of heights) {
     const tri = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) =>
@@ -23,7 +23,7 @@ function build(segments: Segment[], vias: Via[], heights: number[]) {
     }
 
     for (const [x1, y1, x2, y2, w] of segments) {
-      const [ax, az, bx, bz, r] = [x1 / 1000, y1 / 1000, x2 / 1000, y2 / 1000, w / 2000]
+      const [ax, az, bx, bz, r] = [x1 / 1000, y1 / 1000, x2 / 1000, y2 / 1000, (w * widen) / 2000]
       const len = Math.hypot(bx - ax, bz - az) || 1
       const nx = (-(bz - az) / len) * r
       const nz = ((bx - ax) / len) * r
@@ -41,6 +41,34 @@ function build(segments: Segment[], vias: Via[], heights: number[]) {
 }
 
 const noRaycast = () => null
+
+// Signal-path traces sit just above the plain ones and are drawn a little wider so the colour shows.
+const SIGNAL_LIFT = 0.000004
+
+export function SignalTraces({ visible, stages }: { visible: boolean; stages: Record<string, boolean> }) {
+  const meshes = useMemo(() => signal.map(stage => {
+    const ids = new Set(stage.nets.map(n => traces.nets.indexOf(n)))
+    const on = <T extends Segment | Via>(items: T[], net: (t: T) => number) => items.filter(t => ids.has(net(t)))
+    const top = on(traces.top, s => s[5])
+    const bottom = on(traces.bottom, s => s[5])
+    const vias = on(traces.vias, v => v[3])
+    const geometry = build(top, vias, [TOP_Y + SIGNAL_LIFT], 1.5)
+    const under = build(bottom, vias, [BOTTOM_Y - SIGNAL_LIFT], 1.5)
+    const material = new THREE.MeshBasicMaterial({ color: stage.color, side: THREE.DoubleSide })
+    return { id: stage.id, geometry, under, material }
+  }), [])
+
+  return (
+    <group visible={visible}>
+      {meshes.map(m => (
+        <group key={m.id} visible={stages[m.id] !== false}>
+          <mesh geometry={m.geometry} material={m.material} raycast={noRaycast} />
+          <mesh geometry={m.under} material={m.material} raycast={noRaycast} />
+        </group>
+      ))}
+    </group>
+  )
+}
 
 export default function Traces({ top, bottom, vias }: { top: boolean; bottom: boolean; vias: boolean }) {
   const geometry = useMemo(() => ({

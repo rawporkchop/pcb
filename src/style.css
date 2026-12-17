@@ -356,6 +356,9 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 .layer-row[aria-pressed='false'] { color: var(--muted); }
 
 .layer-row .thickness { margin-left: auto; color: var(--muted); font-size: 13px; }
+.stage-detail { margin: 0 0 6px 19px; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.layers-panel li:last-child .stage-detail { margin-bottom: 0; }
+
 .layers-note { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.35; }
 
 .layer-row .check {
@@ -381,7 +384,7 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 
 /* Narrow screens: the buttons go on their own line under the caption. */
 @media (max-width: 720px) {
-  .hints { top: 48px; left: max(16px, 3vw); right: auto; gap: 16px; }
+  .hints { top: 48px; left: max(16px, 3vw); right: 16px; gap: 4px 16px; flex-wrap: wrap; }
   .comment-list { top: 88px; right: 16px; }
   .layers-panel { top: 88px; }
 }

@@ -3,7 +3,8 @@
 Slides for the LIMIT-1 Audio board: a title, a typical live rig, the idea behind LIMIT-1, then a clickable 3D model.
 
 `npm run dev` to work on it. Pushing to `main` deploys to GitHub Pages. ← → / PageUp PageDown change slides. On the board
-slide: L opens the layer list, T shows traces, M comments on the selected part, A lists all comments.
+slide: L opens the layer list, T shows traces, S colours the signal path, M comments on the selected part, A lists
+all comments.
 
 This repo holds only the viewer. The board model, part data and comments sit behind a passcode in a Cloudflare Worker
 that lives in a separate private repo. The site reads its address from the `API_URL` repository variable at build time

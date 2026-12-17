@@ -2,10 +2,10 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Bounds, Bvh, Center, Environment, Html, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
-import Traces from './Traces'
+import Traces, { SignalTraces } from './Traces'
 import { LAYERS, TRACE_LAYERS, initialVisibility, type LayerId, type Visibility } from './layers'
 import { api, ApiError, authHeaders, fetchComments, postComment, remembered, shortDate, type Comment } from './api'
-import { loadData, parts, roles } from './data'
+import { loadData, parts, roles, signal } from './data'
 
 const url = `${api}/data/board.glb`
 const YELLOW = new THREE.Color('#f2c230')
@@ -321,12 +321,39 @@ function LayersPanel({ visible, onToggle }: { visible: Visibility; onToggle: (id
   )
 }
 
+function SignalKey({ stages, onToggle }: { stages: Record<string, boolean>; onToggle: (id: string) => void }) {
+  return (
+    <aside className="layers-panel" onPointerDown={e => e.stopPropagation()}>
+      <div className="pop-head">
+        <strong>Signal path</strong>
+      </div>
+      <ul>
+        {signal.map(stage => {
+          const on = stages[stage.id] !== false
+          return (
+            <li key={stage.id}>
+              <button className="layer-row" aria-pressed={on} onClick={() => onToggle(stage.id)}>
+                <span className={`check${on ? ' on' : ''}`} />
+                <span className="swatch" style={{ background: stage.color }} />
+                {stage.name}
+              </button>
+              <p className="stage-detail">{stage.detail}</p>
+            </li>
+          )
+        })}
+      </ul>
+    </aside>
+  )
+}
+
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
 
 function Viewer({ onLocked }: { onLocked: () => void }) {
   const [sel, setSel] = useState<Selection | null>(null)
   const [visible, setVisible] = useState<Visibility>(initialVisibility)
-  const [layersOpen, setLayersOpen] = useState(false)
+  // The top-left panel shows the layer list (L) or the signal-path key (S), one at a time.
+  const [panel, setPanel] = useState<'layers' | 'signal' | null>(null)
+  const [stages, setStages] = useState<Record<string, boolean>>({})
   const [comments, setComments] = useState<Comment[]>([])
   const [loadError, setLoadError] = useState('')
   const [composing, setComposing] = useState(false)
@@ -349,6 +376,13 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
     setVisible(v => ({ ...v, [id]: !v[id] }))
   }
 
+  const toggleSignal = () => {
+    const on = !visible.signal
+    setVisible(v => ({ ...v, signal: on }))
+    setPanel(p => (on ? 'signal' : p === 'signal' ? null : p))
+  }
+  const toggleStage = (id: string) => setStages(st => ({ ...st, [id]: st[id] === false }))
+
   const select = (s: Selection | null) => {
     setSel(s)
     setComposing(false)
@@ -359,7 +393,8 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return
       const key = e.key.toLowerCase()
       if (key === 't') toggleTraces()
-      if (key === 'l') setLayersOpen(o => !o)
+      if (key === 'l') setPanel(p => (p === 'layers' ? null : 'layers'))
+      if (key === 's') toggleSignal()
       if (key === 'm' && sel) {
         e.preventDefault() // keep the "m" out of the textarea that opens
         setComposing(true)
@@ -367,13 +402,13 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
       if (key === 'a') setListOpen(o => !o)
       if (key === 'escape') {
         if (listOpen) setListOpen(false)
-        else if (layersOpen) setLayersOpen(false)
+        else if (panel) setPanel(null)
         else select(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sel, listOpen, layersOpen])
+  }, [sel, listOpen, panel, visible])
 
   const pick = (ref: string) => {
     const point = locate.current?.(ref)
@@ -384,11 +419,14 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
     <section className="board">
       <p className="caption">LIMIT-1 Audio R5.3. 150 × 72 mm, 4 layers. Click a part.</p>
       <div className="hints">
-        <button onClick={() => setLayersOpen(o => !o)}>
+        <button onClick={() => setPanel(p => (p === 'layers' ? null : 'layers'))}>
           Layers <kbd>L</kbd>
         </button>
         <button onClick={toggleTraces}>
           {traces ? 'Hide' : 'Show'} traces <kbd>T</kbd>
+        </button>
+        <button onClick={toggleSignal}>
+          Signal path <kbd>S</kbd>
         </button>
         <button disabled={!sel} onClick={() => setComposing(true)}>
           Comment <kbd>M</kbd>
@@ -398,7 +436,8 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
         </button>
       </div>
       {!ready && <p className="loading model-loading">Loading model</p>}
-      {layersOpen && <LayersPanel visible={visible} onToggle={toggleLayer} />}
+      {panel === 'layers' && <LayersPanel visible={visible} onToggle={toggleLayer} />}
+      {panel === 'signal' && <SignalKey stages={stages} onToggle={toggleStage} />}
       {listOpen && <CommentList comments={comments} error={loadError} onPick={pick} />}
       <Canvas
         frameloop="demand"
@@ -420,6 +459,7 @@ function Viewer({ onLocked }: { onLocked: () => void }) {
               <Center>
                 <Model selected={sel?.ref ?? null} commented={commented} visible={visible} onSelect={select} onReady={onReady} locate={locate} />
                 <Traces top={visible['copper-top']} bottom={visible['copper-bottom']} vias={visible.vias} />
+                <SignalTraces visible={visible.signal} stages={stages} />
               </Center>
             </Bounds>
           </Bvh>
