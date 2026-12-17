@@ -403,6 +403,45 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 .md-picker button:hover { color: var(--fg); }
 .md-picker button[aria-current='true'] { color: var(--fg); border-bottom-color: var(--fg); }
 
+/* Older documents sit behind a three-line menu button at the end of the tab row. */
+.md-menu { position: relative; margin-left: auto; }
+
+.md-menu-button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 26px;
+  height: 26px;
+}
+
+.md-picker .md-menu-button { padding: 0 4px; border-bottom: 0; }
+.md-menu-button span { display: block; height: 1px; background: currentColor; }
+.md-menu-button[aria-current='true'] { color: var(--fg); }
+
+.md-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  list-style: none;
+  min-width: 260px;
+  padding: 6px 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.md-picker .md-menu-list button {
+  display: block;
+  width: 100%;
+  padding: 6px 14px;
+  line-height: 1.35;
+  text-align: left;
+  border-bottom: 0;
+}
+
+.md-picker .md-menu-list button[aria-current='true'] { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+
 .md {
   flex: 1;
   min-height: 0;

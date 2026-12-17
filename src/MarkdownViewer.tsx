@@ -4,8 +4,9 @@ import remarkGfm from 'remark-gfm'
 import { apiBlob } from './api'
 import type { Doc } from './data'
 
-// Shows one of a set of markdown documents, with a picker to switch between them. Documents (and any images they
-// reference by relative path) are fetched from `base` behind the passcode and cached for the session.
+// Shows one of a set of markdown documents. Documents get a tab each, except those marked `menu`, which sit behind a
+// menu button at the end of the row. Documents, and images they reference by relative path, are fetched from `base`
+// behind the passcode and cached for the session.
 const texts = new Map<string, Promise<string>>()
 const images = new Map<string, Promise<string>>()
 
@@ -16,13 +17,17 @@ function load<T>(cache: Map<string, Promise<T>>, key: string, get: () => Promise
 
 const isRelative = (url = '') => !/^([a-z]+:|\/|#)/i.test(url)
 
-function Image({ base, src, alt }: { base: string; src?: string; alt?: string }) {
+// A relative link or image path, resolved against the document it appears in (so archive/x.md can say ../y.md).
+const resolve = (path: string, from: string) => decodeURIComponent(new URL(path, `https://docs/${from}`).pathname.slice(1))
+
+function Image({ base, from, src, alt }: { base: string; from: string; src?: string; alt?: string }) {
   const [url, setUrl] = useState<string>()
   useEffect(() => {
     if (!src) return
     if (!isRelative(src)) return setUrl(src)
-    load(images, base + src, () => apiBlob(base + src).then(URL.createObjectURL)).then(setUrl, () => setUrl(undefined))
-  }, [base, src])
+    const path = base + resolve(src, from)
+    load(images, path, () => apiBlob(path).then(URL.createObjectURL)).then(setUrl, () => setUrl(undefined))
+  }, [base, from, src])
   return url ? <img src={url} alt={alt ?? ''} /> : null
 }
 
@@ -30,7 +35,29 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
   const [file, setFile] = useState(docs[0]?.file)
   const [text, setText] = useState<string>()
   const [error, setError] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
   const article = useRef<HTMLElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+
+  const tabs = docs.filter(d => !d.menu)
+  const menuDocs = docs.filter(d => d.menu)
+  const open = (f: string) => {
+    setFile(f)
+    setMenuOpen(false)
+  }
+
+  // Close the menu on a click elsewhere or Esc.
+  useEffect(() => {
+    if (!menuOpen) return
+    const away = (e: PointerEvent) => menu.current?.contains(e.target as Node) || setMenuOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [menuOpen])
 
   useEffect(() => {
     if (!file) return
@@ -47,10 +74,10 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
 
   // Links to another document in the set switch to it; anything else opens in a new tab.
   const Link = ({ href, children }: ComponentProps<'a'>) => {
-    const target = docs.find(d => d.file === href?.replace(/^\.\//, ''))
+    const target = file && href && isRelative(href) ? docs.find(d => d.file === resolve(href, file)) : undefined
     if (target) {
       return (
-        <a href={`#${target.file}`} onClick={e => (e.preventDefault(), setFile(target.file))}>
+        <a href={`#${target.file}`} onClick={e => (e.preventDefault(), open(target.file))}>
           {children}
         </a>
       )
@@ -64,11 +91,37 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
     <div className="md-viewer">
       {docs.length > 1 && (
         <div className="md-picker" role="group" aria-label="Documents">
-          {docs.map(d => (
-            <button key={d.file} aria-current={d.file === file} onClick={() => setFile(d.file)}>
+          {tabs.map(d => (
+            <button key={d.file} aria-current={d.file === file} onClick={() => open(d.file)}>
               {d.title}
             </button>
           ))}
+          {menuDocs.length > 0 && (
+            <div className="md-menu" ref={menu}>
+              <button
+                className="md-menu-button"
+                aria-label="More documents"
+                aria-expanded={menuOpen}
+                aria-current={menuDocs.some(d => d.file === file)}
+                onClick={() => setMenuOpen(o => !o)}
+              >
+                <span />
+                <span />
+                <span />
+              </button>
+              {menuOpen && (
+                <ul className="md-menu-list">
+                  {menuDocs.map(d => (
+                    <li key={d.file}>
+                      <button aria-current={d.file === file} onClick={() => open(d.file)}>
+                        {d.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
       <article ref={article} className="md">
@@ -77,7 +130,7 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
         {text !== undefined && (
           <Markdown
             remarkPlugins={[remarkGfm]}
-            components={{ a: Link, img: ({ src, alt }) => <Image base={base} src={src as string} alt={alt} /> }}
+            components={{ a: Link, img: ({ src, alt }) => <Image base={base} from={file!} src={src as string} alt={alt} /> }}
           >
             {text}
           </Markdown>
