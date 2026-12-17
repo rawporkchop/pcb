@@ -17,12 +17,13 @@ export type Live = {
   leader: string | null // the leader's name, while someone leads
   viewers: number
   following: boolean
+  pointing: boolean // this browser is the leader and is holding P
   slide?: number
   selected?: Selected
   pointer: Pointer
 }
 
-let state: Live = { connected: false, role: null, leaderDenied: false, leader: null, viewers: 0, following: true, pointer: null }
+let state: Live = { connected: false, role: null, leaderDenied: false, leader: null, viewers: 0, following: true, pointing: false, pointer: null }
 const listeners = new Set<() => void>()
 const cameraListeners = new Set<(c: Camera) => void>()
 let camera: Camera | null = null
@@ -83,6 +84,11 @@ export const live = {
 
   send(type: 'state' | 'camera' | 'pointer', body: object) {
     if (state.role === 'leader' && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, ...body }))
+  },
+
+  setPointing(on: boolean) {
+    pointing.held = on
+    if (state.pointing !== on) set({ pointing: on })
   },
 
   follow(on: boolean) {

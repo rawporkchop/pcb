@@ -112,7 +112,8 @@ function PresenceBar({ slide, onFollow }: { slide: number; onFollow: () => void 
   const watching = `${s.viewers} watching`
   let text: React.ReactNode = watching
   if (s.role === 'leader') {
-    text = <>Presenting · {watching} · hold <kbd>P</kbd> to point</>
+    // The key greys out while held, to show the pointer is live.
+    text = <>Presenting · {watching} · {s.pointing ? 'pointing' : 'hold'} <kbd className={s.pointing ? 'held' : ''}>P</kbd>{!s.pointing && ' to point'}</>
   } else if (s.leader && s.following) {
     text = <>Following {s.leader} · {watching}</>
   } else if (s.leader) {
@@ -169,21 +170,25 @@ function Deck({ onLocked }: Pick<SlideProps, 'onLocked'>) {
     }
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.repeat || e.key.toLowerCase() !== 'p' || e.metaKey || e.ctrlKey || e.altKey) return
-      pointing.held = true
+      live.setPointing(true)
       send(last.x, last.y)
     }
     const up = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'p' || !pointing.held) return
-      pointing.held = false
+      live.setPointing(false)
       setTimeout(() => live.send('pointer', { pointer: null }), 60) // after any throttled send still in flight
     }
+    // Switching windows while holding P never delivers the key-up, so stop pointing then too.
+    const blur = () => pointing.held && up(new KeyboardEvent('keyup', { key: 'p' }))
     window.addEventListener('pointermove', move)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
     }
   }, [isLeader, index])
 

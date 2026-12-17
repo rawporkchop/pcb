@@ -523,6 +523,8 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
   color: var(--fg);
 }
 
+.presence kbd.held { color: #c4c4c4; }
+
 .presence input:focus { outline: 1px solid var(--fg); outline-offset: 0; }
 .presence input.masked { -webkit-text-security: disc; text-security: disc; }
 
