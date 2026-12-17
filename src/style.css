@@ -44,6 +44,61 @@ section { position: absolute; inset: 0; }
   font-size: clamp(18px, 2.4vw, 34px);
 }
 
+.chain {
+  display: grid;
+  grid-template-areas: 'guitar pedals amp' 'guitar quad amp';
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  align-content: center;
+  align-items: center;
+  gap: 4vh 10vw;
+  padding: 0 16px;
+}
+
+.chain .caption {
+  position: absolute;
+  top: 24px;
+  left: max(16px, 3vw);
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.chain figure { text-align: center; }
+
+.chain img {
+  display: block;
+  width: clamp(110px, 15vw, 220px);
+  height: auto;
+  margin: 0 auto;
+  mix-blend-mode: multiply; /* drop the photos' white backgrounds */
+}
+
+.chain figcaption { margin-top: 6px; font-size: clamp(14px, 1.3vw, 18px); line-height: 1.3; }
+.chain figcaption span { display: block; color: var(--muted); }
+
+.chain-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.25;
+}
+
+.chain-lines marker path { fill: var(--fg); stroke: none; }
+
+@media (max-width: 720px) {
+  .chain {
+    grid-template-areas: 'guitar guitar' 'pedals quad' 'amp amp';
+    grid-template-columns: repeat(2, auto);
+    gap: 6vh 12vw;
+    padding-top: 40px;
+  }
+  .chain img { width: min(28vw, 18vh); }
+}
+
 .overview {
   display: flex;
   flex-direction: column;

@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import Chain from './Chain'
 
 // three.js is most of the bundle; fetch it while the title slide is up.
 const loadBoard = () => import('./Board')
 const Board = lazy(loadBoard)
 loadBoard()
 
-const slides = [Title, Overview, Board]
+const slides = [Title, Chain, Overview, Board]
 
 function Title() {
   return (
