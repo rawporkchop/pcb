@@ -1,6 +1,6 @@
 # LIMIT Audio PCB
 
-Slides for the LIMIT-1 Audio board: a title, then a clickable 3D model.
+Slides for the LIMIT-1 Audio board: a title, the idea behind it, then a clickable 3D model.
 
 `npm run dev` to work on it. Pushing to `main` deploys to GitHub Pages. ← → / PageUp PageDown change slides. On the board
 slide: L opens the layer list, T shows traces, M comments on the selected part, A lists all comments.
