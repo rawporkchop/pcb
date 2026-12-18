@@ -186,6 +186,21 @@ function LiveCamera() {
   return null
 }
 
+// OrbitControls asks for a new frame only when the camera has moved more than about 1 mm or 1 mrad since the last one.
+// The board is 15 cm across, so a gentle glide after letting go falls under that: it stalls, then catches up whenever
+// something else draws a frame, such as the pointer moving. Keep drawing while the camera moves at all.
+function Glide() {
+  const camera = useThree(s => s.camera)
+  const invalidate = useThree(s => s.invalidate)
+  const last = useMemo(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() }), [])
+  useFrame(() => {
+    if (last.p.distanceToSquared(camera.position) > 1e-12 || 1 - Math.abs(last.q.dot(camera.quaternion)) > 1e-12) invalidate()
+    last.p.copy(camera.position)
+    last.q.copy(camera.quaternion)
+  })
+  return null
+}
+
 // The leader's pointer on the model, as a ring at the 3D point, so it marks the same part whatever the window size.
 function LivePointer({ slide }: { slide: number }) {
   const pointer = useLive(s => (s.role === 'viewer' ? s.pointer : null))
@@ -688,6 +703,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
           </Html>
         )}
         <OrbitControls makeDefault enableDamping minDistance={0.05} maxDistance={0.5} />
+        <Glide />
         <LiveCamera />
         <LivePointer slide={slide} />
         <Picker
