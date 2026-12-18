@@ -1,13 +1,14 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bounds, Bvh, Center, Environment, Html, Lightformer, OrbitControls, useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 import Traces, { isNet, netCenter, netInfo, targetLabel, type NetPick } from './Traces'
+import Picker, { refOf, type PickModel } from './Picker'
 import { LAYERS, TRACE_LAYERS, initialVisibility, type LayerId, type Visibility } from './layers'
 import { api, ApiError, authHeaders, fetchComments, postComment, remembered, shortDate, type Comment } from './api'
 import { parts, roles, signal, slides } from './data'
 import { noAutofill } from './fields'
-import { every, live, pointing, useLive, type Camera } from './live'
+import { every, live, useLive, type Camera } from './live'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 
 const url = `${api}/data/board.glb`
@@ -17,12 +18,6 @@ const YELLOW = new THREE.Color('#f2c230')
 // sits at the last thing added.
 type Selection = { items: string[]; point: THREE.Vector3 }
 type Locate = (ref: string) => THREE.Vector3 | null
-
-// Nearest ancestor named after a reference designator.
-function refOf(o: THREE.Object3D | null): string | null {
-  for (; o; o = o.parent) if (o.name in parts) return o.name
-  return null
-}
 
 function gray(c: THREE.Color) {
   const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
@@ -43,23 +38,17 @@ function boardMaterial(m: THREE.MeshStandardMaterial) {
   return new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.8 })
 }
 
-// Hidden layers still sit in the scene, so hits on them must be skipped.
-function shown(o: THREE.Object3D | null) {
-  for (; o; o = o.parent) if (!o.visible) return false
-  return true
-}
-
-function Model({ selected, commented, visible, onPick, onReady, locate }: {
+function Model({ selected, hovered, commented, visible, onReady, locate, pickModel }: {
   selected: Set<string>
+  hovered: string | null
   commented: Set<string>
   visible: Visibility
   onReady: () => void
-  onPick: NetPick
   locate: RefObject<Locate | null>
+  pickModel: RefObject<PickModel | null>
 }) {
   const { scene } = useGLTF(url, false, true, loader => loader.setRequestHeader(authHeaders()))
   const invalidate = useThree(s => s.invalidate)
-  const [hovered, setHovered] = useState<string | null>(null)
 
   const { meshes, layers, hover, active, tinted } = useMemo(() => {
     const meshes = new Map<string, { mesh: THREE.Mesh; base: THREE.MeshStandardMaterial }[]>()
@@ -102,6 +91,7 @@ function Model({ selected, commented, visible, onPick, onReady, locate }: {
   useEffect(onReady, [onReady])
 
   useEffect(() => {
+    pickModel.current = { scene, meshes }
     locate.current = ref => {
       const list = meshes.get(ref)
       if (!list) return null
@@ -111,7 +101,7 @@ function Model({ selected, commented, visible, onPick, onReady, locate }: {
       point.y = box.max.y
       return point
     }
-  }, [meshes, locate])
+  }, [scene, meshes, locate, pickModel])
 
   useEffect(() => {
     for (const [id, objects] of layers) for (const o of objects) o.visible = visible[id]
@@ -132,31 +122,8 @@ function Model({ selected, commented, visible, onPick, onReady, locate }: {
     }
   }, [meshes, hover, active, tinted, selected, hovered, commented, invalidate])
 
-  const click = (e: ThreeEvent<MouseEvent>) => {
-    if (e.delta > 4 || !shown(e.object)) return
-    e.stopPropagation()
-    onPick(refOf(e.object), e.point.clone(), e.shiftKey || e.metaKey || e.ctrlKey)
-  }
-
-  return (
-    <primitive
-      object={scene}
-      onClick={click}
-      onPointerMove={(e: ThreeEvent<PointerEvent>) => {
-        if (!shown(e.object)) return
-        e.stopPropagation()
-        pointing.onModel = e.point.toArray()
-        const ref = refOf(e.object)
-        if (ref !== hovered) setHovered(ref)
-        document.body.style.cursor = ref ? 'pointer' : ''
-      }}
-      onPointerOut={() => {
-        pointing.onModel = null
-        setHovered(null)
-        document.body.style.cursor = ''
-      }}
-    />
-  )
+  // Picking is done by Picker, with a radius around the cursor.
+  return <primitive object={scene} />
 }
 
 // Presenting, inside the canvas. Leader: report the camera as it moves. Follower: glide to the leader's camera, and
@@ -522,6 +489,8 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
   const onReady = useCallback(() => setReady(true), [])
   const locate = useRef<Locate | null>(null)
   const traceFrame = useRef<THREE.Group>(null)
+  const pickModel = useRef<PickModel | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
 
   useEffect(() => {
     fetchComments().then(setComments, (e: Error) => setLoadError(e.message))
@@ -533,6 +502,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
     return { selectedParts: new Set(items.filter(t => !isNet(t))), selectedNets: items.filter(isNet).map(targetLabel) }
   }, [sel])
   const commentedNets = useMemo(() => new Set([...commented].filter(isNet).map(targetLabel)), [commented])
+  const markedNets = useMemo(() => new Set([...commentedNets, ...selectedNets]), [commentedNets, selectedNets])
 
   const traces = TRACE_LAYERS.some(id => visible[id])
   const toggleTraces = () =>
@@ -659,7 +629,6 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
         frameloop="demand"
         camera={{ position: [0, 0.14, 0.1], fov: 35, near: 0.001, far: 10 }}
         dpr={[1, 1.5]}
-        onPointerMissed={e => !e.shiftKey && choose(null)}
       >
         <color attach="background" args={['#ffffff']} />
         <ambientLight intensity={0.6} />
@@ -673,7 +642,15 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
           <Bvh firstHitOnly>
             <Bounds fit clip observe margin={1.05} maxDuration={0}>
               <Center>
-                <Model selected={selectedParts} commented={commented} visible={visible} onPick={onPick} onReady={onReady} locate={locate} />
+                <Model
+                  selected={selectedParts}
+                  hovered={hovered && !isNet(hovered) ? hovered : null}
+                  commented={commented}
+                  visible={visible}
+                  onReady={onReady}
+                  locate={locate}
+                  pickModel={pickModel}
+                />
                 <group ref={traceFrame}>
                   <Traces
                     top={visible['copper-top']}
@@ -683,7 +660,7 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
                     stages={stages}
                     selected={selectedNets}
                     commented={commentedNets}
-                    onPick={onPick}
+                    hovered={hovered && isNet(hovered) ? targetLabel(hovered) : null}
                   />
                 </group>
               </Center>
@@ -713,6 +690,15 @@ export default function Board({ onLocked, slide }: { onLocked: () => void; slide
         <OrbitControls makeDefault enableDamping minDistance={0.05} maxDistance={0.5} />
         <LiveCamera />
         <LivePointer slide={slide} />
+        <Picker
+          model={pickModel}
+          frame={traceFrame}
+          visible={visible}
+          stages={stages}
+          marked={markedNets}
+          onHover={setHovered}
+          onPick={onPick}
+        />
       </Canvas>
     </section>
   )
