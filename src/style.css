@@ -421,6 +421,11 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 .docs { padding: 24px max(16px, 3vw) 64px; }
 
 .md-viewer { display: flex; flex-direction: column; height: 100%; max-width: 50em; margin: 0 auto; }
+.md-viewer-wide { max-width: none; }
+
+.md-pdf { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 16px; }
+.md-pdf iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); background: var(--bg); }
+.md-pdf-open { align-self: flex-end; margin-top: 6px; font-size: 13px; }
 
 .md-picker {
   display: flex;

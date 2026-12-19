@@ -4,11 +4,14 @@ import remarkGfm from 'remark-gfm'
 import { apiBlob } from './api'
 import type { Doc } from './data'
 
-// Shows one of a set of markdown documents. Documents get a tab each, except those marked `menu`, which sit behind a
-// menu button at the end of the row. Documents, and images they reference by relative path, are fetched from `base`
-// behind the passcode and cached for the session.
+// Shows one of a set of markdown documents and PDFs. Documents get a tab each, except those marked `menu`, which sit
+// behind a menu button at the end of the row. Documents, and images they reference by relative path, are fetched from
+// `base` behind the passcode and cached for the session. A PDF is shown in the browser's own viewer, from an object URL.
 const texts = new Map<string, Promise<string>>()
 const images = new Map<string, Promise<string>>()
+const pdfs = new Map<string, Promise<string>>()
+
+const isPdf = (file?: string) => !!file?.endsWith('.pdf')
 
 function load<T>(cache: Map<string, Promise<T>>, key: string, get: () => Promise<T>) {
   if (!cache.has(key)) cache.set(key, get().catch(e => (cache.delete(key), Promise.reject(e))))
@@ -34,6 +37,7 @@ function Image({ base, from, src, alt }: { base: string; from: string; src?: str
 export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: string }) {
   const [file, setFile] = useState(docs[0]?.file)
   const [text, setText] = useState<string>()
+  const [pdf, setPdf] = useState<string>()
   const [error, setError] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const article = useRef<HTMLElement>(null)
@@ -62,7 +66,14 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
   useEffect(() => {
     if (!file) return
     setText(undefined)
+    setPdf(undefined)
     setError('')
+    if (isPdf(file)) {
+      // Typed explicitly, so the browser shows it rather than offering a download.
+      const url = (b: Blob) => URL.createObjectURL(new Blob([b], { type: 'application/pdf' }))
+      load(pdfs, base + file, () => apiBlob(base + file).then(url)).then(setPdf, () => setError('Couldn’t load this document.'))
+      return
+    }
     // A leading front-matter block (e.g. `label:` for the tab name) is for the document list, not the page.
     const body = (b: Blob) => b.text().then(t => t.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''))
     load(texts, base + file, () => apiBlob(base + file).then(body)).then(
@@ -90,7 +101,7 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
   if (!docs.length) return <p className="muted">No documents yet.</p>
 
   return (
-    <div className="md-viewer">
+    <div className={`md-viewer${isPdf(file) ? ' md-viewer-wide' : ''}`}>
       {docs.length > 1 && (
         <div className="md-picker" role="group" aria-label="Documents">
           {tabs.map(d => (
@@ -126,18 +137,34 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
           )}
         </div>
       )}
-      <article ref={article} className="md">
-        {error && <p className="muted">{error}</p>}
-        {text === undefined && !error && <p className="muted">Loading</p>}
-        {text !== undefined && (
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            components={{ a: Link, img: ({ src, alt }) => <Image base={base} from={file!} src={src as string} alt={alt} /> }}
-          >
-            {text}
-          </Markdown>
-        )}
-      </article>
+      {isPdf(file) ? (
+        <div className="md-pdf">
+          {error && <p className="muted">{error}</p>}
+          {!pdf && !error && <p className="muted">Loading</p>}
+          {pdf && (
+            <>
+              <iframe src={pdf} title={docs.find(d => d.file === file)?.title} />
+              {/* Phones show only the first page inline; opened on its own, the PDF gets the full viewer. */}
+              <a className="md-pdf-open muted" href={pdf} target="_blank" rel="noreferrer">
+                Open in a new tab
+              </a>
+            </>
+          )}
+        </div>
+      ) : (
+        <article ref={article} className="md">
+          {error && <p className="muted">{error}</p>}
+          {text === undefined && !error && <p className="muted">Loading</p>}
+          {text !== undefined && (
+            <Markdown
+              remarkPlugins={[remarkGfm]}
+              components={{ a: Link, img: ({ src, alt }) => <Image base={base} from={file!} src={src as string} alt={alt} /> }}
+            >
+              {text}
+            </Markdown>
+          )}
+        </article>
+      )}
     </div>
   )
 }
