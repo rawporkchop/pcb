@@ -420,8 +420,9 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 
 .docs { padding: 24px max(16px, 3vw) 64px; }
 
-.md-viewer { display: flex; flex-direction: column; height: 100%; max-width: 50em; margin: 0 auto; }
-.md-viewer-wide { max-width: none; }
+/* The tab row and markdown keep one reading column, so the row stays put when a PDF (landscape sheets) goes full width. */
+.md-viewer { display: flex; flex-direction: column; height: 100%; }
+.md-viewer > .md-picker, .md-viewer > .md { width: 100%; max-width: 50em; margin-left: auto; margin-right: auto; }
 
 .md-pdf { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 16px; }
 .md-pdf iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); background: var(--bg); }
@@ -448,6 +449,53 @@ nav button:disabled { color: #c4c4c4; cursor: default; }
 
 .md-picker button:hover { color: var(--fg); }
 .md-picker button[aria-current='true'] { color: var(--fg); border-bottom-color: var(--fg); }
+
+/* Downloads: the Files tab opens a popover with one row per file. */
+.md-files { position: relative; display: flex; }
+.md-picker .md-files > button[aria-expanded='true'] { color: var(--fg); }
+
+.md-files-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 2;
+  list-style: none;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 4px 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.md-files-pop li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 20px;
+  align-items: center;
+  padding: 8px 14px;
+}
+
+.md-files-pop li + li { border-top: 1px solid #e2e2e2; }
+.md-file-name { overflow-wrap: anywhere; }
+.md-file-meta { grid-column: 1; font-size: 13px; }
+
+.md-picker .md-file-save {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 5px 12px;
+  color: var(--bg);
+  background: var(--fg);
+  border: 1px solid var(--fg);
+}
+
+.md-picker .md-file-save:hover { color: var(--bg); }
+.md-picker .md-file-save:disabled { color: var(--fg); background: var(--bg); cursor: default; }
+
+/* On a phone the Files tab can wrap anywhere in the row, so the popover hangs from the row's left edge instead. */
+@media (max-width: 600px) {
+  .md-picker { position: relative; }
+  .md-files { position: static; }
+}
 
 /* Older documents sit behind a three-line menu button at the end of the tab row. */
 .md-menu { position: relative; margin-left: auto; }

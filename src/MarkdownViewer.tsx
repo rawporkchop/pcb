@@ -1,17 +1,36 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { apiBlob } from './api'
 import type { Doc } from './data'
 
 // Shows one of a set of markdown documents and PDFs. Documents get a tab each, except those marked `menu`, which sit
-// behind a menu button at the end of the row. Documents, and images they reference by relative path, are fetched from
-// `base` behind the passcode and cached for the session. A PDF is shown in the browser's own viewer, from an object URL.
+// behind a menu button at the end of the row, and downloads, which a Files tab lists in a popover. Documents, and images
+// they reference by relative path, are fetched from `base` behind the passcode and cached for the session. A PDF is shown
+// in the browser's own viewer, from an object URL. A download is fetched the same way and then saved under its title.
 const texts = new Map<string, Promise<string>>()
 const images = new Map<string, Promise<string>>()
 const pdfs = new Map<string, Promise<string>>()
 
 const isPdf = (file?: string) => !!file?.endsWith('.pdf')
+
+const sizeLabel = (bytes = 0) =>
+  bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`
+
+// Close a popover on a click outside `box`, or on Esc.
+function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => box.current?.contains(e.target as Node) || close()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open, box, close])
+}
 
 function load<T>(cache: Map<string, Promise<T>>, key: string, get: () => Promise<T>) {
   if (!cache.has(key)) cache.set(key, get().catch(e => (cache.delete(key), Promise.reject(e))))
@@ -35,33 +54,44 @@ function Image({ base, from, src, alt }: { base: string; from: string; src?: str
 }
 
 export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: string }) {
-  const [file, setFile] = useState(docs[0]?.file)
+  const [file, setFile] = useState(docs.find(d => !d.download)?.file)
   const [text, setText] = useState<string>()
   const [pdf, setPdf] = useState<string>()
   const [error, setError] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [saving, setSaving] = useState<Record<string, 'saving' | 'failed'>>({})
   const article = useRef<HTMLElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const filesBox = useRef<HTMLDivElement>(null)
 
-  const tabs = docs.filter(d => !d.menu)
-  const menuDocs = docs.filter(d => d.menu)
+  const files = docs.filter(d => d.download)
+  const pages = docs.filter(d => !d.download)
+  const tabs = pages.filter(d => !d.menu)
+  const menuDocs = pages.filter(d => d.menu)
   const open = (f: string) => {
     setFile(f)
     setMenuOpen(false)
   }
 
-  // Close the menu on a click elsewhere or Esc.
-  useEffect(() => {
-    if (!menuOpen) return
-    const away = (e: PointerEvent) => menu.current?.contains(e.target as Node) || setMenuOpen(false)
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      document.removeEventListener('keydown', esc)
+  useDismiss(menuOpen, menu, useCallback(() => setMenuOpen(false), []))
+  useDismiss(filesOpen, filesBox, useCallback(() => setFilesOpen(false), []))
+
+  // A plain link can't send the passcode, so fetch the file and hand the browser an object URL to save.
+  const save = async (d: (typeof docs)[number]) => {
+    setSaving(s => ({ ...s, [d.file]: 'saving' }))
+    try {
+      const url = URL.createObjectURL(await apiBlob(base + d.file))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = d.title
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      setSaving(({ [d.file]: _, ...rest }) => rest)
+    } catch {
+      setSaving(s => ({ ...s, [d.file]: 'failed' }))
     }
-  }, [menuOpen])
+  }
 
   useEffect(() => {
     if (!file) return
@@ -87,7 +117,7 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
 
   // Links to another document in the set switch to it; anything else opens in a new tab.
   const Link = ({ href, children }: ComponentProps<'a'>) => {
-    const target = file && href && isRelative(href) ? docs.find(d => d.file === resolve(href, file)) : undefined
+    const target = file && href && isRelative(href) ? pages.find(d => d.file === resolve(href, file)) : undefined
     if (target) {
       return (
         <a href={`#${target.file}`} onClick={e => (e.preventDefault(), open(target.file))}>
@@ -98,17 +128,39 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
     return <a href={href} target="_blank" rel="noreferrer">{children}</a>
   }
 
-  if (!docs.length) return <p className="muted">No documents yet.</p>
+  if (!pages.length) return <p className="muted">No documents yet.</p>
 
   return (
-    <div className={`md-viewer${isPdf(file) ? ' md-viewer-wide' : ''}`}>
-      {docs.length > 1 && (
+    <div className="md-viewer">
+      {(pages.length > 1 || files.length > 0) && (
         <div className="md-picker" role="group" aria-label="Documents">
           {tabs.map(d => (
             <button key={d.file} aria-current={d.file === file} onClick={() => open(d.file)}>
               {d.title}
             </button>
           ))}
+          {files.length > 0 && (
+            <div className="md-files" ref={filesBox}>
+              <button aria-expanded={filesOpen} onClick={() => setFilesOpen(o => !o)}>
+                Files
+              </button>
+              {filesOpen && (
+                <ul className="md-files-pop">
+                  {files.map(d => (
+                    <li key={d.file}>
+                      <span className="md-file-name">{d.title}</span>
+                      <span className="md-file-meta muted">
+                        {saving[d.file] === 'failed' ? 'Couldn’t download. Try again.' : sizeLabel(d.size)}
+                      </span>
+                      <button className="md-file-save" disabled={saving[d.file] === 'saving'} onClick={() => save(d)}>
+                        {saving[d.file] === 'saving' ? 'Downloading' : 'Download'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {menuDocs.length > 0 && (
             <div className="md-menu" ref={menu}>
               <button
@@ -143,7 +195,7 @@ export default function MarkdownViewer({ docs, base }: { docs: Doc[]; base: stri
           {!pdf && !error && <p className="muted">Loading</p>}
           {pdf && (
             <>
-              <iframe src={pdf} title={docs.find(d => d.file === file)?.title} />
+              <iframe src={pdf} title={pages.find(d => d.file === file)?.title} />
               {/* Phones show only the first page inline; opened on its own, the PDF gets the full viewer. */}
               <a className="md-pdf-open muted" href={pdf} target="_blank" rel="noreferrer">
                 Open in a new tab

@@ -36,7 +36,8 @@ export const signal: Stage[] = []
 export const slides = {} as Slides
 export const images: Record<string, string> = {} // asset path -> object URL
 
-export type Doc = { file: string; title: string; menu?: boolean } // menu: listed in the viewer's menu, not a tab
+// menu: listed in the viewer's menu, not a tab. download: a file under the Files tab, saved as `title`.
+export type Doc = { file: string; title: string; menu?: boolean; download?: boolean; size?: number }
 export const docs: Doc[] = [] // from docs/index.json, which the Worker's build writes
 
 // <img> can't send the passcode header, so photos are fetched like data and shown from object URLs.
