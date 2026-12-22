@@ -97,6 +97,11 @@ export const live = {
     if (state.role === 'leader' && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, ...body }))
   },
 
+  // The leader's own pointer, shown on their screen too. The room doesn't echo it back, so it's set here directly.
+  showPointer(pointer: Pointer) {
+    if (state.role === 'leader') set({ pointer })
+  },
+
   setPointing(on: boolean) {
     pointing.held = on
     if (state.pointing !== on) set({ pointing: on })

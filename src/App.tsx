@@ -60,9 +60,10 @@ function fromHash() {
 
 const typing = (e: Event) => e.target instanceof HTMLElement && e.target.closest('input, textarea') !== null
 
-// The leader's pointer on slides without a 3D view (and on the board when it isn't over the model).
+// The leader's pointer on slides without a 3D view (and on the board when it isn't over the model), for everyone,
+// the leader included.
 function PointerDot({ slide }: { slide: number }) {
-  const pointer = useLive(s => (s.role === 'viewer' ? s.pointer : null))
+  const pointer = useLive(s => s.pointer)
   if (!pointer || pointer.slide !== slide || pointer.p) return null
   return <div className="live-pointer" style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }} />
 }
@@ -161,8 +162,13 @@ function Deck({ onLocked }: Pick<SlideProps, 'onLocked'>) {
   // Leader: hold P to show everyone where you're pointing.
   useEffect(() => {
     if (!isLeader) return
-    const send = every(50, (x: number, y: number) =>
-      live.send('pointer', { pointer: { slide: index, x, y, ...(pointing.onModel && { p: pointing.onModel }) } }))
+    const at = (x: number, y: number) => ({ slide: index, x, y, ...(pointing.onModel && { p: pointing.onModel }) })
+    const relay = every(50, (x: number, y: number) => live.send('pointer', { pointer: at(x, y) }))
+    // The leader sees their own pointer at once; the room gets it at most every 50 ms.
+    const send = (x: number, y: number) => {
+      live.showPointer(at(x, y))
+      relay(x, y)
+    }
     let last = { x: 0.5, y: 0.5 }
     const move = (e: PointerEvent) => {
       last = { x: e.clientX / innerWidth, y: e.clientY / innerHeight }
@@ -176,6 +182,7 @@ function Deck({ onLocked }: Pick<SlideProps, 'onLocked'>) {
     const up = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'p' || !pointing.held) return
       live.setPointing(false)
+      live.showPointer(null)
       setTimeout(() => live.send('pointer', { pointer: null }), 60) // after any throttled send still in flight
     }
     // Switching windows while holding P never delivers the key-up, so stop pointing then too.

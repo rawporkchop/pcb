@@ -210,8 +210,9 @@ function Glide() {
 }
 
 // The leader's pointer on the model, as a ring at the 3D point, so it marks the same part whatever the window size.
+// The leader sees it too.
 function LivePointer({ slide }: { slide: number }) {
-  const pointer = useLive(s => (s.role === 'viewer' ? s.pointer : null))
+  const pointer = useLive(s => s.pointer)
   if (!pointer?.p || pointer.slide !== slide) return null
   return (
     <Html position={pointer.p} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
