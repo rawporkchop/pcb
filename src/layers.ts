@@ -20,7 +20,5 @@ export type Visibility = Record<LayerId, boolean>
 // Traces are what T toggles as a group.
 export const TRACE_LAYERS: LayerId[] = ['copper-top', 'vias', 'copper-bottom']
 
-// Off until asked for: the trace layers (T) and the signal path (S).
-export const initialVisibility = Object.fromEntries(
-  LAYERS.map(l => [l.id, !TRACE_LAYERS.includes(l.id) && l.id !== 'signal']),
-) as Visibility
+// Everything starts shown, traces and signal path included; T and S hide them.
+export const initialVisibility = Object.fromEntries(LAYERS.map(l => [l.id, true])) as Visibility

@@ -4,7 +4,7 @@ Slides for the LIMIT-1 Audio board: a title, a typical live rig, the idea behind
 markdown viewer for supporting documents.
 
 `npm run dev` to work on it. Pushing to `main` deploys to GitHub Pages. ← → / PageUp PageDown change slides. On the board
-slide: L opens the layer list, T shows traces, S colours the signal path, M comments on the selected part, A lists
+slide: L opens the layer list, T hides or shows the traces, S the coloured signal path (both start shown), M comments on the selected part, A lists
 all comments.
 
 This repo holds only the viewer. Every slide's words and photos, the board model, the part data and the comments sit
