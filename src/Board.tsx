@@ -38,6 +38,14 @@ function boardMaterial(m: THREE.MeshStandardMaterial) {
   return new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.8 })
 }
 
+// useGLTF caches the scene, so coming back to the board slide mounts the same, already restyled scene again. Restyle it
+// only once: a second pass would take the (now opaque) dark soldermask for bare copper and turn the board pale.
+const restyled = new WeakMap<THREE.Object3D, unknown>()
+function once<T>(scene: THREE.Object3D, make: () => T): T {
+  if (!restyled.has(scene)) restyled.set(scene, make())
+  return restyled.get(scene) as T
+}
+
 function Model({ selected, hovered, commented, visible, onReady, locate, pickModel }: {
   selected: Set<string>
   hovered: string | null
@@ -50,7 +58,7 @@ function Model({ selected, hovered, commented, visible, onReady, locate, pickMod
   const { scene } = useGLTF(url, false, true, loader => loader.setRequestHeader(authHeaders()))
   const invalidate = useThree(s => s.invalidate)
 
-  const { meshes, layers, hover, active, tinted } = useMemo(() => {
+  const { meshes, layers, hover, active, tinted } = useMemo(() => once(scene, () => {
     const meshes = new Map<string, { mesh: THREE.Mesh; base: THREE.MeshStandardMaterial }[]>()
     const layers = new Map<LayerId, THREE.Object3D[]>()
     const addToLayer = (id: LayerId, o: THREE.Object3D) => layers.set(id, [...(layers.get(id) ?? []), o])
@@ -86,7 +94,7 @@ function Model({ selected, hovered, commented, visible, onReady, locate, pickMod
       hover: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.15 }),
       active: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.6 }),
     }
-  }, [scene])
+  }), [scene])
 
   useEffect(onReady, [onReady])
 
